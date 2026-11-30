@@ -387,7 +387,8 @@ function makeDatFile(name:string, newElementIDs:Map<BasicElement, number>) {
 /**
  * The .par file of all networks, with particle indices in output order. Lines are "i j r0 s k" with i < j.
  * oxDNA's angular interactions (DNACT, RNACT, NACT, ACT) read bending/torsion parameters on every line with
- * j == i + 1, so if any network is ANMT, all those lines get the cosines "a0 b0 c0 d0", followed by
+ * j == i + 1 between neighbours on the same chain, and reject them on lines joining two chains. So if any
+ * network is ANMT, all same-chain j == i + 1 lines get the cosines "a0 b0 c0 d0", followed by
  * "kb kt" if any network has its own bending and torsion constants. Plain ANM files have no extra columns.
  */
 function makeParFile(name: string, newElementIDs: Map<BasicElement, number>, counts) {
@@ -415,7 +416,8 @@ function makeParFile(name: string, newElementIDs: Map<BasicElement, number>, cou
     const par: string[] = [String(counts['totAA'] + counts['totGS'])];
     lines.forEach(l => {
         const cols: (number | string)[] = [l.i, l.j, l.eqDist, l.type, l.k];
-        if (angular && l.j - l.i == 1) {
+        // consecutive indices can be the ends of two chains: those get a spring but no angular terms
+        if (angular && l.j - l.i == 1 && isBackbonePair(l.p, l.q)) {
             cols.push(...(l.extra.length >= 4 ? l.extra.slice(0, 4) : angularCosines(l.p, l.q)));
             if (perPair) {
                 // pairs without their own constants (not backbone neighbours, or from a plain ANM) get none
