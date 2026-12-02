@@ -26,8 +26,14 @@ function enforceMaxUnchunkedFileSize(file: Blob, contextLabel: string): boolean 
 ///////////////////               Read a file, modify the scene                ////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
-function readTraj(trajFile:File, system:System):Promise<string> {
-    system.reader = new TrajectoryReader(trajFile, system);
+// Reads plaintext or OXD zstd-compressed trajectories, detected by the file header
+async function readTraj(trajFile:File, system:System):Promise<unknown> {
+    const oxdHeader = await readOxdHeader(trajFile);
+    if (oxdHeader && oxdHeader.version !== OXD_SUPPORTED_VERSION) {
+        notify(`${trajFile.name} uses compressed trajectory header version ${oxdHeader.version}, but only version ${OXD_SUPPORTED_VERSION} is supported`, "alert");
+        return;
+    }
+    system.reader = new TrajectoryReader(trajFile, system, oxdHeader !== null);
     return system.reader.lookupReader.promise
 }
 

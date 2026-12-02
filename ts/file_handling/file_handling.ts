@@ -43,15 +43,6 @@ function parseFileWith(file: File, parser: Function, args: unknown[] = []): Prom
     return result;
 }
 
-type OxZstdHeader = {
-    magic: string;
-    compatibilityByte: number;
-    version: number;
-    level: number;
-    reserved1: number;
-    reserved2: number;
-};
-
 async function isVTJEncoded(file: File): Promise<boolean> {
     const buf = await file.slice(0, 4).arrayBuffer();
     if (buf.byteLength < 4) return false;
@@ -68,93 +59,6 @@ function notifyVTJEncoded(file: File): void {
     if (typeof notify === "function") {
         notify(`(VTJ encoded) ${file.name}`);
     }
-}
-
-async function readObservableOutputHeader(file: File): Promise<OxZstdHeader | null> {
-    const buf = await file.slice(0, 8).arrayBuffer();
-    if (buf.byteLength < 8) return null;
-
-    const bytes = new Uint8Array(buf);
-
-    if (
-        bytes[0] !== 0x4f || // 'O'
-        bytes[1] !== 0x58 || // 'X'
-        bytes[2] !== 0x44 || // 'D'
-        bytes[3] !== 0x01 || // compatibility byte
-        bytes[4] !== 0x01    // supported header version
-    ) {
-        return null;
-    }
-
-    return {
-        magic: "OXD",
-        compatibilityByte: bytes[3],
-        version: bytes[4],
-        level: bytes[5],
-        reserved1: bytes[6],
-        reserved2: bytes[7],
-    };
-}
-
-async function isObservableOutputCompressed(file: File): Promise<boolean> {
-    const header = await readObservableOutputHeader(file);
-    return header !== null;
-}
-
-async function decompressZstd(data: Uint8Array): Promise<Uint8Array> {
-    const zstdLib = (window as any).fzstd;
-
-    if (!zstdLib || typeof zstdLib.decompress !== "function") {
-        throw new Error(
-            "zstd decompressor is not loaded. Please include the browser zstd library before uploading .zst files."
-        );
-    }
-
-    const result = zstdLib.decompress(data);
-
-    if (result instanceof Uint8Array) {
-        return result;
-    }
-
-    return new Uint8Array(result);
-}
-
-async function decompressObservableOutput(file: File, system) {
-    const header = await readObservableOutputHeader(file);
-    if (!header) {
-        throw new Error(`File ${file.name} is not a valid oxDNA zstd-compressed observable output`);
-    }
-
-    console.log(
-        `Reading zstd-compressed oxDNA output: ${file.name} ` +
-        `(header version=${header.version}, zstd level=${header.level})`
-    );
-
-    if (typeof notify === "function") {
-        notify(
-            `Reading zstd-compressed oxDNA output: ${file.name} ` +
-            `(zstd level ${header.level})`
-        );
-    }
-
-    const buffer = await file.arrayBuffer();
-    const bytes = new Uint8Array(buffer);
-
-    // ObservableOutput writes an 8-byte custom header, then appends
-    // zstd-compressed payload.
-    const payload = bytes.slice(8);
-
-    const decompressedBytes = await decompressZstd(payload);
-
-    const text = new TextDecoder().decode(decompressedBytes);
-
-    const fakeFile = new File(
-        [text],
-        file.name.replace(/\.zst$/i, "").replace(/\.bin$/i, "") + ".dat",
-        { type: "text/plain" }
-    );
-
-    return readTraj(fakeFile, system);
 }
 
 // organizes files into files that create a new system, auxiliary files, and script files.
@@ -190,21 +94,24 @@ async function handleFiles(files: File[]) {
         }
 
         // These file types modify an existing system
+        // readTraj detects OXD zstd-compressed trajectories from the file header
         else if (ext == "dat" || ext == "conf" || ext == "oxdna") { auxFiles.push(new File2reader(files[i], "trajectory", readTraj)); }
         else if (ext === "json") { auxFiles.push(new File2reader(files[i], "json", readJson)); }
 
         else if (ext === "bin") {
             if (await isVTJEncoded(files[i])) {
                 notifyVTJEncoded(files[i]);
-            } else if (await isObservableOutputCompressed(files[i])) {
-                auxFiles.push(new File2reader(files[i], "trajectory", decompressObservableOutput));
+            } else if (await readOxdHeader(files[i])) {
+                auxFiles.push(new File2reader(files[i], "trajectory", readTraj));
             } else {
                 auxFiles.push(new File2reader(files[i], "binary_overlay", readStressBinary));
             }
         }
         else if (ext === "zst") {
-            if (await isObservableOutputCompressed(files[i])) {
-                auxFiles.push(new File2reader(files[i], "trajectory", decompressObservableOutput));
+            if (await readOxdHeader(files[i])) {
+                auxFiles.push(new File2reader(files[i], "trajectory", readTraj));
+            } else {
+                notify(`${files[i].name} is not a valid oxDNA compressed trajectory (missing OXD header)`, "alert");
             }
         }
         else if (ext === "txt" && (fileName.includes("trap") || fileName.includes("force"))) { auxFiles.push(new File2reader(files[i], "force", readForce)); }

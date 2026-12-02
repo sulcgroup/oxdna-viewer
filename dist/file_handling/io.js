@@ -1,4 +1,32 @@
 /// <reference path="../typescript_definitions/index.d.ts" />
+// oxDNA zstd-compressed trajectories (ObservableOutput with `compress = true`):
+//   [8-byte OXD file header][zstd frame conf 0][zstd frame conf 1]...
+// Header: 'O' 'X' 'D' 0x01 (magic + compatibility byte), version, zstd level, 2 reserved bytes.
+// Each zstd frame is independently decompressable and holds exactly one plaintext configuration.
+const OXD_HEADER_SIZE = 8;
+const OXD_SUPPORTED_VERSION = 0x01;
+// Returns the parsed header if the file starts with the OXD magic, otherwise null.
+async function readOxdHeader(file) {
+    const bytes = new Uint8Array(await file.slice(0, OXD_HEADER_SIZE).arrayBuffer());
+    if (bytes.length < OXD_HEADER_SIZE ||
+        bytes[0] !== 0x4f || // 'O'
+        bytes[1] !== 0x58 || // 'X'
+        bytes[2] !== 0x44 || // 'D'
+        bytes[3] !== 0x01 // compatibility byte
+    ) {
+        return null;
+    }
+    return { version: bytes[4], level: bytes[5] };
+}
+// Decompress a single zstd frame (one configuration) into text.
+function decompressOxdFrame(frame) {
+    const zstdLib = window.fzstd;
+    if (!zstdLib || typeof zstdLib.decompress !== "function") {
+        throw new Error("zstd decompressor (fzstd) is not loaded");
+    }
+    const decompressed = zstdLib.decompress(new Uint8Array(frame));
+    return new TextDecoder().decode(decompressed);
+}
 // Rename this to oxDNA_reader.ts???
 class FileChunker {
     file;
@@ -50,13 +78,23 @@ class LookupReader extends FileReader {
     callback;
     size;
     promise;
-    constructor(chunker, callback) {
+    compressed; // index entries point at OXD zstd frames rather than plaintext
+    constructor(chunker, callback, compressed) {
         super();
         this.chunker = chunker;
         this.callback = callback;
+        this.compressed = compressed;
         this.promise = new Promise(function (resolve, reject) {
             this.onload = () => {
-                let file = this.result;
+                let file;
+                try {
+                    file = this.result instanceof ArrayBuffer ? decompressOxdFrame(this.result) : this.result;
+                }
+                catch (e) {
+                    notify(`Failed to decompress configuration ${this.idx}: ${e.message}`, "alert");
+                    reject(e);
+                    return;
+                }
                 let lines = file.split(/[\n]+/g);
                 // we need to pass down idx to sync with the DatReader
                 this.callback(this.idx, lines, this.size);
@@ -81,7 +119,11 @@ class LookupReader extends FileReader {
             this.size = this.position_lookup[idx][1];
             this.idx = idx; // as we are successful in retrieving
             // we can update 
-            this.readAsText(this.chunker.getChunkAtPos(offset, this.size));
+            const chunk = this.chunker.getChunkAtPos(offset, this.size);
+            if (this.compressed)
+                this.readAsArrayBuffer(chunk);
+            else
+                this.readAsText(chunk);
             await this.promise;
         }
     }
@@ -107,10 +149,12 @@ class TrajectoryReader {
     indexProgressControls;
     indexProgress;
     trajControls;
-    constructor(datFile, system, indexes) {
+    compressed;
+    constructor(datFile, system, compressed = false, indexes) {
         this.system = system;
         this.datFile = datFile;
-        this.chunker = new FileChunker(datFile, 1024 * 1024 * 50); // we read in chunks of 50 MB 
+        this.compressed = compressed;
+        this.chunker = new FileChunker(datFile, 1024 * 1024 * 50); // we read in chunks of 50 MB
         this.trajectorySlider = document.getElementById("trajectorySlider");
         this.indexProgressControls = document.getElementById("trajIndexingProgressControls");
         this.indexProgress = document.getElementById("trajIndexingProgress");
@@ -127,7 +171,7 @@ class TrajectoryReader {
                 myChart["annotation"].elements['hline'].options.value = this.lookupReader.position_lookup[this.idx][2];
                 myChart.update();
             }
-        });
+        }, compressed);
         if (indexes) { // use index file
             this.lookupReader.position_lookup = indexes;
             // enable traj control
@@ -158,8 +202,13 @@ class TrajectoryReader {
     }
     indexTrajectory() {
         var worker = new Worker('./dist/file_handling/read_worker.js');
-        worker.postMessage(this.datFile);
+        worker.postMessage({ file: this.datFile, compressed: this.compressed });
         worker.onmessage = (e) => {
+            if ("error" in e.data) {
+                notify(`Failed to index ${this.datFile.name}: ${e.data.error}`, "alert");
+                worker.terminate();
+                return;
+            }
             let [indices, last, state] = e.data;
             this.lookupReader.position_lookup = indices;
             if (this.firstRead) {

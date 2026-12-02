@@ -21,8 +21,14 @@ function enforceMaxUnchunkedFileSize(file, contextLabel) {
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 ///////////////////               Read a file, modify the scene                ////////////////////
 ///////////////////////////////////////////////////////////////////////////////////////////////////
-function readTraj(trajFile, system) {
-    system.reader = new TrajectoryReader(trajFile, system);
+// Reads plaintext or OXD zstd-compressed trajectories, detected by the file header
+async function readTraj(trajFile, system) {
+    const oxdHeader = await readOxdHeader(trajFile);
+    if (oxdHeader && oxdHeader.version !== OXD_SUPPORTED_VERSION) {
+        notify(`${trajFile.name} uses compressed trajectory header version ${oxdHeader.version}, but only version ${OXD_SUPPORTED_VERSION} is supported`, "alert");
+        return;
+    }
+    system.reader = new TrajectoryReader(trajFile, system, oxdHeader !== null);
     return system.reader.lookupReader.promise;
 }
 function readJson(jsonFile, system) {
