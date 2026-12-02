@@ -705,7 +705,11 @@ class PlaneForce extends Force {
 }
 class RepulsionPlaneMoving extends PlaneForce {
     type = 'repulsion_plane_moving';
-    ref_particles = []; // adjust BasicElement import/type as in your repo
+    particles = -1; // Can be an array of particles or -1 (all)
+    stiff; // stiffness of the harmonic repulsion potential
+    dir;
+    position; // recomputed in update() from the reference particles' centre of mass
+    ref_particles = []; // particles whose centre of mass the plane follows
     setFromParsedJson(parsedjson) {
         for (const param in parsedjson) {
             if (param === 'particle') {

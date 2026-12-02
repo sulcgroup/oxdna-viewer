@@ -89,12 +89,9 @@ class BasicElement {
     isPaired() {
         return false;
     }
+    // Concrete types this element's type code can stand for (overridden for IUPAC codes in Nucleotide)
     typeOptions(type) {
-        // https://www.megasoftware.net/web_help_7/rh_iupac_single_letter_codes.htm
-        const wp = this.weakPyrimindine;
-        switch (type) {
-            default: return [type];
-        }
+        return [type];
     }
     setType(type) {
         this.type = type;

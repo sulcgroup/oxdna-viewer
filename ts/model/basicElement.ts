@@ -113,12 +113,9 @@ abstract class BasicElement {
         return false;
     }
 
-    typeOptions(type: string) {
-        // https://www.megasoftware.net/web_help_7/rh_iupac_single_letter_codes.htm
-        const wp = this.weakPyrimindine;
-        switch (type) {
-            default: return [type];
-        }
+    // Concrete types this element's type code can stand for (overridden for IUPAC codes in Nucleotide)
+    typeOptions(type: string): string[] {
+        return [type];
     }
 
     setType(type: string) {

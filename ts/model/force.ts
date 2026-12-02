@@ -802,7 +802,11 @@ abstract class PlaneForce extends Force {
 }
 class RepulsionPlaneMoving extends PlaneForce {
     public override type = 'repulsion_plane_moving';
-    public ref_particles: BasicElement[] = [];   // adjust BasicElement import/type as in your repo
+    particles: BasicElement[] | number = -1; // Can be an array of particles or -1 (all)
+    stiff: number; // stiffness of the harmonic repulsion potential
+    dir: THREE.Vector3;
+    position: number; // recomputed in update() from the reference particles' centre of mass
+    public ref_particles: BasicElement[] = []; // particles whose centre of mass the plane follows
 
     public override setFromParsedJson(parsedjson: any) {
         for (const param in parsedjson) {
