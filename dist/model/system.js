@@ -284,6 +284,27 @@ class System {
     isPatchySystem() {
         return false;
     }
+    /**
+     * In a valid oxDNA structure each nucleotide's a3 points along the backbone towards its 5' neighbour.
+     * Returns true if most nucleic acid steps in this system point the other way, meaning n3 and n5 were
+     * swapped by whatever wrote the file (e.g. .oxview files from older versions of tacoxDNA).
+     */
+    hasReversedPolarity() {
+        let steps = 0;
+        let agreement = 0;
+        this.strands.forEach(strand => {
+            if (!strand.isNucleicAcid())
+                return;
+            strand.forEach((e) => {
+                if (!(e instanceof Nucleotide) || !e.n5)
+                    return;
+                const step = e.n5.getInstanceParameter3("cmOffsets").sub(e.getInstanceParameter3("cmOffsets"));
+                agreement += Math.sign(step.dot(e.getA3()));
+                steps++;
+            });
+        });
+        return steps > 0 && agreement / steps < -0.5;
+    }
     toJSON() {
         // Specify required attributes
         let json = {
@@ -292,6 +313,8 @@ class System {
         // Specify optional attributes
         if (this.label)
             json['label'] = this.label;
+        if (this.checkedForBasepairs)
+            json['checkedForBasepairs'] = true;
         // Add strands last
         json['strands'] = this.strands;
         return json;
