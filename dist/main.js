@@ -124,23 +124,37 @@ var lut, devs;
 const editHistory = new EditHistory(); // Track do/undo
 var tmpSystems = []; // Track memory for newly created systems
 var topologyEdited = false; // to keep track of if the topology was edited at any point.
+// Remove a system's meshes from the scene
+function removeSystemMeshes(system) {
+    [system.backbone, system.nucleoside, system.connector, system.bbconnector, system.dummyBackbone].forEach(mesh => {
+        if (mesh && mesh.parent) {
+            mesh.parent.remove(mesh);
+        }
+    });
+}
+// Remove a single system and its elements from the scene, e.g. when its files turn out to be unusable
+function removeSystem(system) {
+    removeSystemMeshes(system);
+    // Delete from the highest id down so the element map can reclaim the ids
+    const ids = [];
+    system.strands.forEach(strand => strand.forEach(e => { ids.push(e.id); }));
+    ids.sort((a, b) => b - a).forEach(id => {
+        selectedBases.delete(elements.get(id));
+        elements.delete(id);
+    });
+    const index = systems.indexOf(system);
+    if (index >= 0) {
+        systems.splice(index, 1);
+    }
+    render();
+}
 function resetScene(resetCamera = true) {
     elements.reset();
     while (systems.length > 0) {
-        systems[systems.length - 1].backbone.parent.remove(systems[systems.length - 1].backbone);
-        systems[systems.length - 1].nucleoside.parent.remove(systems[systems.length - 1].nucleoside);
-        systems[systems.length - 1].connector.parent.remove(systems[systems.length - 1].connector);
-        systems[systems.length - 1].bbconnector.parent.remove(systems[systems.length - 1].bbconnector);
-        systems[systems.length - 1].dummyBackbone.parent.remove(systems[systems.length - 1].dummyBackbone);
-        systems.pop();
+        removeSystemMeshes(systems.pop());
     }
     while (tmpSystems.length > 0) {
-        tmpSystems[tmpSystems.length - 1].backbone.parent.remove(tmpSystems[tmpSystems.length - 1].backbone);
-        tmpSystems[tmpSystems.length - 1].nucleoside.parent.remove(tmpSystems[tmpSystems.length - 1].nucleoside);
-        tmpSystems[tmpSystems.length - 1].connector.parent.remove(tmpSystems[tmpSystems.length - 1].connector);
-        tmpSystems[tmpSystems.length - 1].bbconnector.parent.remove(tmpSystems[tmpSystems.length - 1].bbconnector);
-        tmpSystems[tmpSystems.length - 1].dummyBackbone.parent.remove(tmpSystems[tmpSystems.length - 1].dummyBackbone);
-        tmpSystems.pop();
+        removeSystemMeshes(tmpSystems.pop());
     }
     selectedBases.clear();
     clusterCounter = 0; //idk about this one...

@@ -58,6 +58,7 @@ class System {
     dummyBackbone: THREE.Mesh;
 
     checkedForBasepairs = false;
+    hasConfiguration = false; // set once a configuration has been successfully applied
 
     constructor(id: number, startID: number) {
         this.id = id;
