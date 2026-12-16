@@ -463,7 +463,7 @@ test.describe('edit.move_to', () => {
     });
 });
 
-test.describe('edit.discretizeMass and edit.discretizeDensity', () => {
+test.describe('edit.discretizeMass', () => {
     test('discretizeMass replaces particles by one sphere per occupied cell, at the cell\'s centre of mass', async ({ app }) => {
         await loadDuplex(app);
         const result = await app.evaluate(() => {
@@ -483,12 +483,5 @@ test.describe('edit.discretizeMass and edit.discretizeDensity', () => {
         });
         expect(result).toMatchObject({ totalMass: 22, massMatchesCell: true, everyParticleOnce: true });
         expect(result.maxOffset).toBeLessThan(1e-4);
-    });
-
-    // Known bug: never returns, even for 22 nucleotides (see the notes on the review of this function)
-    test.fixme('discretizeDensity returns', async ({ app }) => {
-        await loadDuplex(app);
-        const n = await app.evaluate(() => edit.discretizeDensity([...elements.values()], 0.2, 10).elems.length);
-        expect(n).toBeGreaterThan(0);
     });
 });

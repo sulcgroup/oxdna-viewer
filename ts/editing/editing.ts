@@ -520,9 +520,11 @@ function discretizeMassWrapper(option: number){
         let ret;
         if(option == 0){
             ret = edit.discretizeMass(elems, cellSize);
-        } else if (option == 1) {
-            // cellsize is the placed particle radius
-            ret  = edit.discretizeDensity(elems, 0.2, cellSize);
+        } else {
+            // Density discretization (option 1) was never finished, see edit.discretizeDensity
+            // // cellsize is the placed particle radius
+            // ret  = edit.discretizeDensity(elems, 0.2, cellSize);
+            return;
         }
 
         const InstMassSys = ret["elems"].map(e => new InstanceCopy(e));
