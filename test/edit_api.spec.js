@@ -1,7 +1,6 @@
 // The edit.* console API, function by function.
 // Strands are always read 5'->3' by walking end5 -> n3, and every test also checks that the topology is consistent
 // (see topology() in helpers.js), that the geometry runs the same way as the topology (polarity), and that pairs are real.
-// Tests marked test.fail document a known bug: they assert the correct behaviour and will start "failing" once it is fixed.
 const { test, expect, topology, notes, loadFiles, waitForSystems, waitForConfiguration, expectFilledInstancing } = require('./helpers');
 
 const R = 'test/resources/';
@@ -231,9 +230,9 @@ test.describe('edit.skip', () => {
         await expectHealthyTopology(app);
     });
 
-    // Known bug: the monomer between the two skipped ones is restored as a one-nucleotide strand, and
-    // addElements' ligate() guesses the direction to reconnect it from its free ends, which are both free.
-    test.fail('two monomers with one between them; undo', async ({ app }) => {
+    // The monomer between the two skipped ones is a one-nucleotide strand while they are restored, so the
+    // direction it is reconnected in can't be guessed from its free ends
+    test('two monomers with one between them; undo', async ({ app }) => {
         await app.evaluate(() => edit.createStrand('ACGTAC'));
         await app.evaluate(() => { const m = systems[0].strands[0].getMonomers(); edit.skip([m[1], m[4]]); });
         expect(await sequences(app)).toEqual(['AGTC']);
@@ -342,8 +341,8 @@ test.describe('edit.deleteElements', () => {
         expect(t.pairs.total).toBe(12);
     });
 
-    // Known bug: same cause as the skip undo above; the monomer left between the two deleted ones is reconnected backwards
-    test.fail('delete and undo (the Delete key) of two monomers with one between them', async ({ app }) => {
+    // As for skip: the monomer left between the two deleted ones must not be reconnected backwards
+    test('delete and undo (the Delete key) of two monomers with one between them', async ({ app }) => {
         await app.evaluate(() => edit.createStrand('ACGTAC'));
         await app.evaluate(() => { const m = systems[0].strands[0].getMonomers(); editHistory.do(new RevertableDeletion([m[1], m[3]])); });
         expect(await sequences(app)).toEqual(['A', 'G', 'AC']);

@@ -357,9 +357,10 @@ var edit;
                     elements.get(c.n3id) &&
                     !elements.get(c.n3id).n5) {
                     e.n3 = null;
-                    toLigate.push([e, elements.get(c.n3id)]);
-                    //e.neighbor3 = elements.get(c.n3id);
-                    //e.neighbor3.neighbor5 = e;
+                    // ligate(a, b) makes b the 5' neighbour of a when a's 5' and b's 3' are free, and only
+                    // guesses otherwise. Pass the 3' neighbour first so a neighbour that is a lone monomer
+                    // (free at both ends) is not joined the wrong way round.
+                    toLigate.push([elements.get(c.n3id), e]);
                     // If not, we don't set any neighbor
                 }
                 else {
