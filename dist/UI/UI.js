@@ -763,51 +763,63 @@ class View {
         let elem = document.getElementById('saveImageResolution');
         elem.innerHTML = `${width} x ${height}`;
     }
-    scaleCanvas(scalingFactor = 2) {
-        const width = canvas.width;
-        const height = canvas.height;
-        canvas.width = width * scalingFactor;
-        canvas.height = height * scalingFactor;
-        const ctx = canvas.getContext('webgl');
-        ctx.viewport(0, 0, canvas.width, canvas.height);
-        render();
-    }
     saveCanvasImage(scaleFactor) {
         if (scaleFactor === undefined) {
             scaleFactor = parseFloat(document.getElementById('saveImageScalingFactor').value);
         }
-        function saveImage() {
-            canvas.toBlob(function (blob) {
-                var a = document.createElement('a');
-                var url = URL.createObjectURL(blob);
-                a.href = url;
-                a.download = 'canvas.png';
-                setTimeout(() => a.click(), 10);
-            }, 'image/png', 1.0);
-            //get the colorbar too
-            if (colorbarScene.children.length != 0) {
-                renderColorbar();
-                colorbarCanvas.toBlob(function (blob) {
-                    var a = document.createElement('a');
-                    var url = URL.createObjectURL(blob);
-                    a.href = url;
-                    a.download = 'colorbar.png';
-                    setTimeout(() => a.click(), 20);
-                }, 'image/png', 1.0);
+        const width = Math.round(canvas.width * scaleFactor);
+        const height = Math.round(canvas.height * scaleFactor);
+        // WebGL silently caps its drawing buffer (around 33 megapixels in Chrome), so instead of enlarging
+        // the WebGL canvas, render the image in canvas-sized tiles and assemble them in a 2D canvas.
+        // The 2D canvas is then the limit; these are the smallest common limits across browsers.
+        const MAX_SIDE = 32767;
+        const MAX_AREA = 268435456;
+        if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_AREA) {
+            const maxFactor = Math.floor(Math.min(MAX_SIDE / canvas.width, MAX_SIDE / canvas.height, Math.sqrt(MAX_AREA / (canvas.width * canvas.height))) * 10) / 10;
+            notify(`A ${width} x ${height} image is larger than browsers can save. Please use a scaling factor of at most ${maxFactor}.`, "alert");
+            return;
+        }
+        const output = document.createElement('canvas');
+        output.width = width;
+        output.height = height;
+        const ctx = output.getContext('2d');
+        if (!ctx) {
+            notify("Not enough memory to create an image this large, please try a smaller scaling factor", "alert");
+            return;
+        }
+        const tileWidth = canvas.width;
+        const tileHeight = canvas.height;
+        // The camera's view offset is in units of its full view, so the tiles must keep the canvas' aspect ratio
+        const viewCamera = camera;
+        try {
+            for (let y = 0; y < height; y += tileHeight) {
+                for (let x = 0; x < width; x += tileWidth) {
+                    viewCamera.setViewOffset(width, height, x, y, tileWidth, tileHeight);
+                    render();
+                    ctx.drawImage(canvas, x, y);
+                }
             }
         }
-        new Promise((resolve) => {
-            this.scaleCanvas(scaleFactor);
-            resolve('success');
-        }).then(() => {
-            try {
-                saveImage();
+        finally {
+            viewCamera.clearViewOffset();
+            render();
+        }
+        const download = (blob, fileName) => {
+            if (!blob) {
+                notify("Image is too large to save, please try a smaller scaling factor", "alert");
+                return;
             }
-            catch (error) {
-                notify("Canvas is too large to save, please try a smaller scaling factor", "alert");
-            }
-            this.scaleCanvas(1 / scaleFactor);
-        });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = fileName;
+            setTimeout(() => a.click(), 10);
+        };
+        output.toBlob(blob => download(blob, 'canvas.png'), 'image/png', 1.0);
+        //get the colorbar too
+        if (colorbarScene.children.length != 0) {
+            renderColorbar();
+            colorbarCanvas.toBlob(blob => download(blob, 'colorbar.png'), 'image/png', 1.0);
+        }
     }
     longCalculation(calc, message, callback) {
         let activity = Metro.activity.open({
