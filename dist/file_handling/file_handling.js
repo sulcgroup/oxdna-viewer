@@ -64,7 +64,13 @@ async function handleFiles(files) {
         const ext = fileName.split(".").pop();
         // These file types lead to creation of a new system(s)
         if (ext === "top") {
-            systemFiles.push(new File2reader(files[i], "topology", await identifyTopologyParser(files[i])));
+            const topologyParser = await identifyTopologyParser(files[i]);
+            // An unreadable topology was already reported to the user; the other files depend on it, so stop here
+            if (topologyParser === undefined) {
+                renderer.domElement.style.cursor = "auto";
+                return;
+            }
+            systemFiles.push(new File2reader(files[i], "topology", topologyParser));
         }
         else if (ext === "oxview") {
             systemFiles.push(new File2reader(files[i], "oxview", readOxViewFile));

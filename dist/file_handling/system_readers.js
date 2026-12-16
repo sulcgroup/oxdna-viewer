@@ -25,7 +25,13 @@ async function identifyTopologyParser(topFile) {
         return new Function;
     }
     else {
-        notify("ERROR: Topology format not recognized", 'error');
+        const declared = parseInt(l0[0]);
+        if (!isNaN(declared)) {
+            notify(`${topFile.name}: the header declares ${declared} particles, but the file lists ${lines.length - 1}. The topology file is incomplete or corrupted.`, 'alert');
+        }
+        else {
+            notify(`${topFile.name}: topology format not recognized`, 'alert');
+        }
         return undefined;
     }
 }

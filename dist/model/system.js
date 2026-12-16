@@ -51,6 +51,7 @@ class System {
     bbconnector;
     dummyBackbone;
     checkedForBasepairs = false;
+    hasConfiguration = false; // set once a configuration has been successfully applied
     constructor(id, startID) {
         this.id = id;
         this.globalStartId = startID;

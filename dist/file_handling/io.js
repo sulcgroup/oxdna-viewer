@@ -132,6 +132,7 @@ class TrajectoryReader {
     system;
     chunker;
     datFile;
+    indexingWorker;
     firstConf = true;
     lookupReader;
     idx = 0;
@@ -201,7 +202,8 @@ class TrajectoryReader {
             this.idx--;
     }
     indexTrajectory() {
-        var worker = new Worker('./dist/file_handling/read_worker.js');
+        const worker = new Worker('./dist/file_handling/read_worker.js');
+        this.indexingWorker = worker;
         worker.postMessage({ file: this.datFile, compressed: this.compressed });
         worker.onmessage = (e) => {
             if ("error" in e.data) {
@@ -294,8 +296,18 @@ class TrajectoryReader {
     parseConf(lines) {
         let system = this.system;
         let numNuc = system.systemLength(); // NEVER call system.systemLength() inside a for loop, it walks the whole system.
-        if (lines.length - 3 < numNuc) { //Handles dat files that are too small.  can't handle too big here because you don't know if there's a trajectory
-            notify(".dat and .top files incompatible", "alert");
+        // Each call receives exactly one configuration, so its particle count must match the topology.
+        // A trailing empty line is not a particle. oxServe (lines2ele) returns the whole scene into the last system, so it can be longer.
+        const numLines = lines.length - 3 - (lines[lines.length - 1].trim() === "" ? 1 : 0);
+        if (numLines < numNuc || (numLines > numNuc && !system.lines2ele)) {
+            notify(`${this.datFile.name} has ${numLines} particles but the topology has ${numNuc}. The .dat and .top files are incompatible.`, "alert");
+            // A system that never had positions is unusable, so take it out of the scene rather than leave it half-loaded
+            if (!system.hasConfiguration) {
+                this.indexingWorker?.terminate();
+                this.trajControls.hidden = true;
+                this.indexProgressControls.hidden = true;
+                removeSystem(system);
+            }
             return;
         }
         // Parse time and update time displays
@@ -343,6 +355,7 @@ class TrajectoryReader {
             }
             currentNucleotide.calcPositionsFromConfLine(l);
         }
+        system.hasConfiguration = true;
         // Update instancing arrays, run inboxing, re-calculate forces
         system.callAllUpdates();
         tmpSystems.forEach(s => s.callAllUpdates());
