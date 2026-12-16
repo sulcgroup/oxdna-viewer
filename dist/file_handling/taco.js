@@ -28,25 +28,40 @@ function guessInputFormat(files) {
     }
     toggleInputOpts(from.value);
 }
+// Read a scaffold sequence from a text input, tolerating pasted whitespace and lowercase.
+// Returns an empty string for a random sequence, or null if the sequence is invalid.
+function readScaffoldSequence(inputId) {
+    const sequence = document.getElementById(inputId).value.replace(/\s+/g, "").toUpperCase();
+    const invalid = sequence.match(/[^ACGTU]/g);
+    if (invalid) {
+        notify(`Scaffold sequence contains invalid characters: ${[...new Set(invalid)].join(", ")}`, "alert");
+        return null;
+    }
+    return sequence;
+}
 // TacoxDNA importer
 function importFiles(files) {
     let from = document.getElementById("importFromSelect").value;
     let to = 'oxview';
     let opts = {};
-    let progress = document.getElementById("importProgress");
-    progress.hidden = false;
-    let cancelButton = document.getElementById("importFileDialogCancel");
-    document.body.style.cursor = "wait";
     if (from === "cadnano") {
+        const sequence = readScaffoldSequence("importCadnanoScaffoldSeq");
+        if (sequence === null) {
+            return;
+        }
         opts = {
             grid: document.getElementById("importCadnanoLatticeSelect").value,
-            sequence: document.getElementById("importCadnanoScaffoldSeq").value,
+            sequence: sequence,
             default_val: document.getElementById("importCadnanoDefaultVal").value
         };
     }
     else if (from === "rpoly") {
+        const sequence = readScaffoldSequence("importRpolyScaffoldSeq");
+        if (sequence === null) {
+            return;
+        }
         opts = {
-            sequence: document.getElementById("importRpolyScaffoldSeq").value
+            sequence: sequence
         };
     }
     else if (from === "tiamat") {
@@ -56,6 +71,10 @@ function importFiles(files) {
             default_val: document.getElementById("importTiamatDefaultVal").value
         };
     }
+    const progress = document.getElementById("importProgress");
+    progress.hidden = false;
+    const cancelButton = document.getElementById("importFileDialogCancel");
+    document.body.style.cursor = "wait";
     console.log(`Converting ${[...files].map(f => f.name).join(',')} from ${from} to ${to}.`);
     let readFiles = new Map();
     for (const file of files) {
@@ -71,8 +90,12 @@ function importFiles(files) {
                     document.body.style.cursor = "auto";
                 };
                 worker.onmessage = (e) => {
-                    let converted = e.data;
-                    parseOxViewString(converted); //I am not sure this is right
+                    const { result, logs } = e.data;
+                    // The converter silently falls back to a random sequence if the provided one is too short
+                    logs.filter(msg => msg.includes("Provided scaffold sequence")).forEach(msg => {
+                        notify(`${msg.replace(/^\w+: /, "").trim()} A random sequence was used instead.`, "warning");
+                    });
+                    parseOxViewString(result);
                     console.log('Conversion finished');
                     finished();
                 };

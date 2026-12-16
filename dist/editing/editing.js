@@ -327,6 +327,10 @@ function findDomainWrapper() {
     const input = view.getInputValue("sequence").toUpperCase();
     // replace all multiple whitespaces with a single space
     const search_str = input.replace(/\s+/g, " ").trim();
+    if (search_str === "") {
+        notify("Please type a sequence or ID into the box", "alert");
+        return;
+    }
     //check if input has commas if so we use comma as a delimiter
     // else we use space
     let search_arr = search_str.split(",");
@@ -335,7 +339,7 @@ function findDomainWrapper() {
     }
     //now we have an array of search strings
     // which we want to trim 
-    const inputs = search_arr.map(s => s.trim());
+    const inputs = search_arr.map(s => s.trim()).filter(s => s !== "");
     api.findDomain(inputs);
 }
 // enter key functions same as search button

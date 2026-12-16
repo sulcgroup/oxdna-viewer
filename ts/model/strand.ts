@@ -162,6 +162,9 @@ abstract class Strand {
     search(sequence: string) {
         let matching: Nucleotide[] = [];
         let matchings: Nucleotide[][] = [];
+        if (sequence.length === 0) {
+            return matchings;
+        }
         this.forEach((e: Nucleotide)=> {
             if (matching.length === sequence.length) {
                 // One full domain found, start looking for more

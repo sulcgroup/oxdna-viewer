@@ -153,6 +153,9 @@ class Strand {
     search(sequence) {
         let matching = [];
         let matchings = [];
+        if (sequence.length === 0) {
+            return matchings;
+        }
         this.forEach((e) => {
             if (matching.length === sequence.length) {
                 // One full domain found, start looking for more

@@ -3,6 +3,12 @@ var tacoxdna; // Make typescript happy
 importScripts('../../ts/lib/tacoxdna.js');
 onmessage = function (e) {
     const [files, from, to, opts] = e.data;
+    // Collect the converter's log messages so the main thread can surface relevant ones
+    const logs = [];
+    tacoxdna.Logger.logFunction = (msg) => {
+        console.log(msg);
+        logs.push(msg);
+    };
     const result = tacoxdna.convertFromTo(files, from, to, opts);
-    postMessage(result, undefined);
+    postMessage({ result, logs }, undefined);
 };

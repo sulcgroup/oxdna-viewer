@@ -416,6 +416,11 @@ module api{
         if (typeof(inputs) == 'string') { 
             inputs = [inputs]
         }
+        // empty search terms would match everywhere, so ignore them
+        inputs = inputs.filter(input => input !== "");
+        if (inputs.length == 0) {
+            return;
+        }
         inputs.forEach(input => {
             // select nucleotide if given an ID
             if (/^[0-9]+$/.test(input)) {
