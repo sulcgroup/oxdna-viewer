@@ -9,6 +9,8 @@ export class TransformControls extends Object3D {
 
     object: Object3D;
 
+    camera: Camera;
+
     update(): void;
 
     hide(): void;

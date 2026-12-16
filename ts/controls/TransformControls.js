@@ -1022,6 +1022,13 @@ THREE.TransformControlsGizmo = function () {
 			handle.position.copy( this.worldPosition );
 
 			var eyeDistance = this.worldPosition.distanceTo( this.cameraPosition );
+			if ( this.camera.isOrthographicCamera ) {
+
+				// An orthographic view doesn't shrink with distance; use the distance at which the
+				// default 45 degree perspective camera would show the same height
+				eyeDistance = Math.abs( this.camera.top - this.camera.bottom ) / this.camera.zoom / ( 2 * Math.tan( Math.PI * 45 / 360 ) );
+
+			}
 			handle.scale.set( 1, 1, 1 ).multiplyScalar( eyeDistance * this.size / 7 );
 
 			// TODO: simplify helpers and consider decoupling from gizmo
