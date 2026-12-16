@@ -92,6 +92,11 @@ abstract class BasicElement {
         return new THREE.Color();
     };
 
+    // Color of the nucleoside/side chain sphere, respecting api.toggleBaseColors()
+    nucleosideColor(): THREE.Color {
+        return view.baseColorsGrey ? GREY : this.elemToColor(this.type);
+    }
+
     defaultColor() {
         let sys = this.dummySys ? this.dummySys : this.getSystem();
         
@@ -100,7 +105,7 @@ abstract class BasicElement {
         sys.fillVec('bbColors', 3, this.sid, [bbColor.r, bbColor.g, bbColor.b]);
 
         // nucleoside color
-        const nsColor = this.elemToColor(this.type);
+        const nsColor = this.nucleosideColor();
         sys.fillVec('nsColors', 3, this.sid, [nsColor.r, nsColor.g, nsColor.b]);
 
         // picking scene color
@@ -129,7 +134,7 @@ abstract class BasicElement {
         if (this.dummySys) {
             sys = this.dummySys
         }
-        let newC = this.elemToColor(this.type);
+        const newC = this.nucleosideColor();
         sys.fillVec('nsColors', 3, this.sid, [newC.r, newC.g, newC.b])
     }
 

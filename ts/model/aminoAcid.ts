@@ -177,6 +177,9 @@ class AminoAcid extends BasicElement {
                 }
                 break;
         }
+        if (view.baseColorsGrey) {
+            aaColor = GREY;
+        }
         if (selectedBases.has(this)) {
             bbColor = bbColor.clone().lerp(selectionColor, 0.6).multiplyScalar(2);
             aaColor = aaColor.clone().lerp(selectionColor, 0.6).multiplyScalar(2);

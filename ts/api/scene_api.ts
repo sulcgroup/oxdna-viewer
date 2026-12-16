@@ -87,37 +87,26 @@ module api{
 
     //toggles the nuceloside colors on and off
     export function toggleBaseColors() {
+        // Keep the state on the view so that later recoloring (selection, sequence changes) respects it
+        view.baseColorsGrey = !view.baseColorsGrey;
         elements.forEach(
             (e: BasicElement) => {
                 if (e.strand == null) return
-                let sys = e.getSystem();
-                let sid = e.sid;
-                if (e.dummySys !== null) {
-                    sys = e.dummySys
-                    sid = e.sid;
-                }
-                //because the precision of the stored color value (32-bit) and defined color value (64-bit) are different,
-                //you have to do some weird casting to get them to be comparable.
-                let tmp = e.getInstanceParameter3("nsColors") //maybe this shouldn't be a vector3...
-                let c = [tmp.x.toPrecision(6), tmp.y.toPrecision(6), tmp.z.toPrecision(6)];
-                let g = [GREY.r.toPrecision(6), GREY.g.toPrecision(6), GREY.b.toPrecision(6)];
-                if (JSON.stringify(c)==JSON.stringify(g)){
-                    let newC = e.elemToColor(e.type);
-                    sys.fillVec('nsColors', 3, sid, [newC.r, newC.g, newC.b])
+                if (e instanceof Nucleotide) {
+                    const sys = e.dummySys !== null ? e.dummySys : e.getSystem();
+                    const newC = e.nucleosideColor();
+                    sys.fillVec('nsColors', 3, e.sid, [newC.r, newC.g, newC.b]);
                 }
                 else {
-                    sys.fillVec('nsColors', 3, sid,[GREY.r, GREY.g, GREY.b]);
+                    // Amino acids and generic spheres color their side chain together with the backbone
+                    e.updateColor();
                 }
             }
         )
-        for (let i = 0; i < systems.length; i++) {
-            systems[i].nucleoside.geometry["attributes"].instanceColor.needsUpdate = true;
-        }
-        if (tmpSystems.length > 0) {
-            tmpSystems.forEach ((s) => {
-                s.nucleoside.geometry["attributes"].instanceColor.needsUpdate = true;
-            })
-        }
+        systems.concat(tmpSystems).forEach(s => {
+            s.backbone.geometry["attributes"].instanceColor.needsUpdate = true;
+            s.nucleoside.geometry["attributes"].instanceColor.needsUpdate = true;
+        });
         render();
     }
     
