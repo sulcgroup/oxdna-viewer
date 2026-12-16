@@ -203,6 +203,36 @@ THREE.TrackballControls = function ( object, domElement ) {
 	}() );
 
 
+	// Distance that sets how far a mouse movement pans. For an orthographic camera, whose view doesn't
+	// shrink with distance, use the distance at which a 45 degree perspective camera shows the same height.
+	function viewDistance() {
+
+		if ( _this.object.isOrthographicCamera ) {
+
+			return Math.abs( _this.object.top - _this.object.bottom ) / _this.object.zoom / ( 2 * Math.tan( Math.PI * 45 / 360 ) );
+
+		}
+
+		return _eye.length();
+
+	}
+
+	// Moving an orthographic camera closer doesn't change what it sees, so zoom it instead
+	function zoomBy( factor ) {
+
+		if ( _this.object.isOrthographicCamera ) {
+
+			_this.object.zoom /= factor;
+			_this.object.updateProjectionMatrix();
+
+		} else {
+
+			_eye.multiplyScalar( factor );
+
+		}
+
+	}
+
 	this.zoomCamera = function () {
 
 		var factor;
@@ -211,7 +241,7 @@ THREE.TrackballControls = function ( object, domElement ) {
 
 			factor = _touchZoomDistanceStart / _touchZoomDistanceEnd;
 			_touchZoomDistanceStart = _touchZoomDistanceEnd;
-			_eye.multiplyScalar( factor );
+			zoomBy( factor );
 
 		} else {
 
@@ -219,7 +249,7 @@ THREE.TrackballControls = function ( object, domElement ) {
 
 			if ( factor !== 1.0 && factor > 0.0 ) {
 
-				_eye.multiplyScalar( factor );
+				zoomBy( factor );
 
 			}
 
@@ -249,7 +279,7 @@ THREE.TrackballControls = function ( object, domElement ) {
 
 			if ( mouseChange.lengthSq() ) {
 
-				mouseChange.multiplyScalar( _eye.length() * _this.panSpeed );
+				mouseChange.multiplyScalar( viewDistance() * _this.panSpeed );
 
 				pan.copy( _eye ).cross( _this.object.up ).setLength( mouseChange.x );
 				pan.add( objectUp.copy( _this.object.up ).setLength( mouseChange.y ) );

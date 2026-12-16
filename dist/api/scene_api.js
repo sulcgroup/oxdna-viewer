@@ -334,8 +334,9 @@ var api;
             const focus = controls.target;
             const fov = camera.fov * Math.PI / 180; //convert to radians
             const pos = camera.position;
-            let width = 2 * Math.tan(fov / 2) * focus.distanceTo(pos);
-            let height = width / camera.aspect;
+            // fov is the vertical field of view, so this is the height visible at the focus
+            let height = 2 * Math.tan(fov / 2) * focus.distanceTo(pos);
+            let width = height * camera.aspect;
             const up = camera.up;
             const quat = camera.quaternion;
             let cameraHeading = new THREE.Vector3(0, 0, -1);
@@ -352,6 +353,7 @@ var api;
             scene.remove(camera);
             camera = newCam;
             controls.object = camera;
+            transformControls.camera = camera;
             scene.add(camera);
             document.getElementById("cameraSwitch").innerHTML = "Perspective";
         }
@@ -362,7 +364,8 @@ var api;
             const focus = controls.target;
             const pos = camera.position;
             const up = camera.up;
-            let fov = 2 * Math.atan((((camera.right - camera.left) / 2)) / focus.distanceTo(pos)) * 180 / Math.PI;
+            // Vertical field of view that shows the same height at the focus (which shrinks as the orthographic camera zooms in)
+            let fov = 2 * Math.atan((((camera.top - camera.bottom) / 2 / camera.zoom)) / focus.distanceTo(pos)) * 180 / Math.PI;
             //if the camera is upside down, you need to flip the fov for the perspective camera
             if (camera.left > camera.right) {
                 fov *= -1;
@@ -374,6 +377,7 @@ var api;
             scene.remove(camera);
             camera = newCam;
             controls.object = camera;
+            transformControls.camera = camera;
             scene.add(camera);
             document.getElementById("cameraSwitch").innerHTML = "Orthographic";
         }

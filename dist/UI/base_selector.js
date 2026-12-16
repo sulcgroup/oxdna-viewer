@@ -392,19 +392,16 @@ class BoxSelector {
     collection = [];
     camera;
     domElement;
-    deep;
     drawnBox;
     screenStart = new THREE.Vector2();
     screenEnd = new THREE.Vector2();
     /**
      * @param startPoint Start position x,y,z
      * @param camera Camera, to calculate frustum
-     * @param deep Optional depth of frustum
      */
-    constructor(screenStart, camera, domElement, deep) {
+    constructor(screenStart, camera, domElement) {
         this.camera = camera;
         this.domElement = domElement;
-        this.deep = deep || Number.MAX_VALUE;
         this.screenStart = screenStart;
         // Setup the drawn box
         this.drawnBox = document.createElement('div');
@@ -473,40 +470,29 @@ class BoxSelector {
         endPoint = endPoint || this.endPoint;
         this.camera.updateProjectionMatrix();
         this.camera.updateMatrixWorld(false);
-        let tmpPoint = startPoint.clone();
-        tmpPoint.x = Math.min(startPoint.x, endPoint.x);
-        tmpPoint.y = Math.max(startPoint.y, endPoint.y);
-        endPoint.x = Math.max(startPoint.x, endPoint.x);
-        endPoint.y = Math.min(startPoint.y, endPoint.y);
-        let vecNear = this.camera.position.clone();
-        let vecTopLeft = tmpPoint.clone();
-        let vecTopRight = new THREE.Vector3(endPoint.x, tmpPoint.y, 0);
-        let vecDownRight = endPoint.clone();
-        let vecDownLeft = new THREE.Vector3(tmpPoint.x, endPoint.y, 0);
-        vecTopLeft.unproject(this.camera);
-        vecTopRight.unproject(this.camera);
-        vecDownLeft.unproject(this.camera);
-        vecDownRight.unproject(this.camera);
-        let vectemp1 = vecTopLeft.clone().sub(vecNear);
-        let vectemp2 = vecTopRight.clone().sub(vecNear);
-        let vectemp3 = vecDownRight.clone().sub(vecNear);
-        vectemp1.normalize();
-        vectemp2.normalize();
-        vectemp3.normalize();
-        vectemp1.multiplyScalar(this.deep);
-        vectemp2.multiplyScalar(this.deep);
-        vectemp3.multiplyScalar(this.deep);
-        vectemp1.add(vecNear);
-        vectemp2.add(vecNear);
-        vectemp3.add(vecNear);
-        var planes = this.frustum.planes;
-        planes[0].setFromCoplanarPoints(vecNear, vecTopLeft, vecTopRight);
-        planes[1].setFromCoplanarPoints(vecNear, vecTopRight, vecDownRight);
-        planes[2].setFromCoplanarPoints(vecDownRight, vecDownLeft, vecNear);
-        planes[3].setFromCoplanarPoints(vecDownLeft, vecTopLeft, vecNear);
-        planes[4].setFromCoplanarPoints(vecTopRight, vecDownRight, vecDownLeft);
-        planes[5].setFromCoplanarPoints(vectemp3, vectemp2, vectemp1);
-        planes[5].normal.multiplyScalar(-1);
+        const left = Math.min(startPoint.x, endPoint.x), right = Math.max(startPoint.x, endPoint.x);
+        const bottom = Math.min(startPoint.y, endPoint.y), top = Math.max(startPoint.y, endPoint.y);
+        // Unproject the box corners onto the near (z=-1) and far (z=1) planes. Unlike building the
+        // frustum from the camera position, this works for orthographic as well as perspective cameras.
+        const corner = (x, y, z) => new THREE.Vector3(x, y, z).unproject(this.camera);
+        const [nTL, nTR, nBR, nBL] = [corner(left, top, -1), corner(right, top, -1), corner(right, bottom, -1), corner(left, bottom, -1)];
+        const [fTL, fTR, fBR, fBL] = [corner(left, top, 1), corner(right, top, 1), corner(right, bottom, 1), corner(left, bottom, 1)];
+        const centre = [nTL, nTR, nBR, nBL, fTL, fTR, fBR, fBL].reduce((c, v) => c.add(v), new THREE.Vector3()).divideScalar(8);
+        const faces = [
+            [nTL, nBL, fBL],
+            [nTR, fTR, fBR],
+            [nTL, fTL, fTR],
+            [nBL, nBR, fBR],
+            [nTL, nTR, nBR],
+            [fTL, fBL, fBR], // far
+        ];
+        faces.forEach((points, i) => {
+            const plane = this.frustum.planes[i].setFromCoplanarPoints(points[0], points[1], points[2]);
+            // Orient every plane so the inside of the box is on its positive side
+            if (plane.distanceToPoint(centre) < 0) {
+                plane.negate();
+            }
+        });
     }
     ;
 }
