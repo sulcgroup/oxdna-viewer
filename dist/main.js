@@ -253,24 +253,28 @@ render();
 function findBasepairs(min_length = 0) {
     systems.forEach(system => {
         if (!system.checkedForBasepairs) {
-            system.strands.forEach(strand => {
-                if (strand.getLength() >= min_length)
-                    strand.forEach(e => {
-                        if (e instanceof Nucleotide) {
-                            if (!e.pair) {
-                                e.pair = e.findPair();
-                                if (e.pair) {
-                                    e.pair.pair = e;
-                                }
-                            }
-                        }
-                    });
-            });
+            findBasepairsInSystem(system, min_length);
         }
         system.checkedForBasepairs = true;
     });
 }
 ;
+// Pair up the unpaired nucleotides of a system (on strands of at least min_length) using one PairGrid
+function findBasepairsInSystem(system, min_length = 0) {
+    const grid = new PairGrid(system);
+    system.strands.forEach(strand => {
+        if (strand.getLength() >= min_length) {
+            strand.forEach(e => {
+                if (e instanceof Nucleotide && !e.pair) {
+                    e.pair = grid.findPair(e);
+                    if (e.pair) {
+                        e.pair.pair = e;
+                    }
+                }
+            });
+        }
+    });
+}
 // Utility function to pick a random element from list
 function randomChoice(l) {
     return l[Math.floor(Math.random() * l.length)];

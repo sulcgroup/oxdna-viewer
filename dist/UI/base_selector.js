@@ -596,9 +596,14 @@ function connectedSelectorWrapper() {
     let strands = new Set();
     let selected_nucleotides = [...selectedBases].filter(e => e instanceof Nucleotide);
     // go over our selection and recheck base pairing for every suspecious nucleotide
+    const grids = new Map();
     selected_nucleotides.forEach(e => {
         if (e instanceof Nucleotide && !e.strand.system.checkedForBasepairs && !e.pair) {
-            e.pair = e.findPair();
+            const system = e.getSystem();
+            if (!grids.has(system)) {
+                grids.set(system, new PairGrid(system));
+            }
+            e.pair = grids.get(system).findPair(e);
             if (e.pair) {
                 e.pair.pair = e;
             }
