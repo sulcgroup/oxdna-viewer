@@ -481,6 +481,7 @@ class View {
     nucleosideScale = 1;
     connectorScale = 1;
     bbconnectorScale = 1;
+    baseColorsGrey = false; // toggled by api.toggleBaseColors()
 
     constructor(doc: Document) {
         this.doc = doc;
