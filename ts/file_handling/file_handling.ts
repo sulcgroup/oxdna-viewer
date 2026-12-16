@@ -142,6 +142,10 @@ async function handleFiles(files: File[]) {
                 resolve(systems[systems.length - 1]);
             } else if (systemFiles.length == 1) {
                 const sysPromise = systemFiles[0].reader(systemFiles[0].file, systemHelpers);
+                // A topology has no positions, so nothing is drawn until a configuration arrives
+                if (systemFiles[0].type === "topology" && !auxFiles.some(f => f.type === "trajectory")) {
+                    sysPromise.then(() => notify("Topology loaded! Please drop a configuration to display."));
+                }
                 sysPromise.then((system) => resolve(system));
             } else {
                 throw new Error("Systems must be defined by a single file (there can be helper files)!");
