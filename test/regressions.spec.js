@@ -126,7 +126,8 @@ test.describe('Base-pair search (#132)', () => {
     });
 
     test('finds the pairs of a 48,000-nucleotide origami quickly', async ({ app }) => {
-        test.setTimeout(120_000);
+        // Only the search is tested, and drawing 48k nucleotides with software WebGL takes seconds per frame
+        await app.evaluate(() => { renderer.render = () => {}; });
         await loadFiles(app, 'examples/icosahedron/7_icosahedron.json.top', 'examples/icosahedron/7_icosahedron.json.oxdna');
         await waitForSystems(app, 1);
         await waitForConfiguration(app);
