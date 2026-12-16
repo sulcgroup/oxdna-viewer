@@ -64,11 +64,12 @@ async function instancingSummary(page, systemIndex = 0) {
         const sys = systems[systemIndex];
         const vec = (array, sid, n = 3) => Array.from(array.slice(sid * n, sid * n + n));
         const same = (a, b) => a.every((v, i) => v === b[i]);
-        // The system's arrays behind each mesh's instance attributes. Nucleotides are drawn by both meshes,
+        // The arrays behind each mesh's instance attributes. Nucleotides are drawn by both meshes,
         // amino acids only by the nucleoside mesh (their backbone is scaled to 0).
-        const meshes = [
-            { mesh: sys.backbone, offsets: sys.bbOffsets, colors: sys.bbColors, scales: sys.scales },
-            { mesh: sys.nucleoside, offsets: sys.nsOffsets, colors: sys.nsColors, scales: sys.nsScales },
+        // Elements added by an edit keep their data in a temporary system (dummySys) until the scene is saved and reloaded.
+        const meshesOf = s => [
+            { mesh: s.backbone, offsets: s.bbOffsets, colors: s.bbColors, scales: s.scales },
+            { mesh: s.nucleoside, offsets: s.nsOffsets, colors: s.nsColors, scales: s.nsScales },
         ];
         const monomers = sys.strands.flatMap(s => s.getMonomers());
         const result = {
@@ -77,13 +78,15 @@ async function instancingSummary(page, systemIndex = 0) {
         };
         monomers.forEach(e => {
             const sid = e.sid;
+            const data = e.dummySys || sys;
+            const meshes = meshesOf(data);
             const drawn = meshes.filter(m => vec(m.scales, sid).every(v => v !== 0));
             if (drawn.length === 0) result.undrawn++;
             if (drawn.some(m => vec(m.colors, sid).every(v => v === 0))) result.uncolored++;
-            const cm = vec(sys.cmOffsets, sid);
-            if ([...cm, ...vec(sys.bbOffsets, sid), ...vec(sys.nsOffsets, sid)].some(v => !Number.isFinite(v))) result.nonFinite++;
+            const cm = vec(data.cmOffsets, sid);
+            if ([...cm, ...vec(data.bbOffsets, sid), ...vec(data.nsOffsets, sid)].some(v => !Number.isFinite(v))) result.nonFinite++;
             if (cm.every(v => v === 0)) result.atOrigin++;
-            // What the GPU draws must be the same as the system's arrays
+            // What the GPU draws must be the same as the arrays
             const attr = (m, name) => vec(m.mesh.geometry.attributes[name].array, sid);
             if (meshes.some(m => !same(vec(m.offsets, sid), attr(m, 'instanceOffset')) ||
                 !same(vec(m.colors, sid), attr(m, 'instanceColor')) || !same(vec(m.scales, sid), attr(m, 'instanceScale')))) {
@@ -98,7 +101,6 @@ async function instancingSummary(page, systemIndex = 0) {
 async function expectFilledInstancing(page, expectedElements, systemIndex = 0) {
     const s = await instancingSummary(page, systemIndex);
     expect(s.elements).toBe(expectedElements);
-    expect(s.instances).toBeGreaterThanOrEqual(expectedElements);
     expect(s).toMatchObject({ undrawn: 0, uncolored: 0, nonFinite: 0, attributeMismatch: 0 });
     // A real configuration may put one particle at the origin, but not the whole structure
     expect(s.atOrigin).toBeLessThanOrEqual(1);
@@ -119,4 +121,52 @@ async function pairStats(page) {
     });
 }
 
-module.exports = { test, expect, loadFiles, waitForSystems, waitForConfiguration, waitForNote, notes, instancingSummary, expectFilledInstancing, pairStats };
+// Describe every strand and base pair, checking the 5'/3' bookkeeping instead of trusting it:
+// - sequence: read by walking from end5 along n3 (5'->3'); getSequence() must agree
+// - consistent: end5 has no 5' neighbour, end3 no 3' neighbour (unless circular), every n3/n5 link is mutual,
+//   every monomer points back at the strand and is in the elements map, and getLength() matches
+// - polarity: mean sign of a3 . (n5 - e) over the strand's steps; oxView's own geometry gives +1, a reversed strand -1
+// - pairs: reciprocal, complementary, and close enough and antiparallel enough to be a real pair
+async function topology(page) {
+    return page.evaluate(() => {
+        const complementary = (a, b) => ({ A: 'TU', T: 'A', U: 'AG', G: 'CU', C: 'G' })[a]?.includes(b) ?? false;
+        const result = { systems: [], pairs: { total: 0, nonReciprocal: 0, mismatched: 0, tooFar: 0 } };
+        systems.forEach(sys => {
+            const strands = sys.strands.map(strand => {
+                const monomers = [];
+                let consistent = !!strand.end5 && !!strand.end3;
+                const circular = strand.isCircular();
+                if (!circular && (strand.end5?.n5 || strand.end3?.n3)) consistent = false;
+                for (let e = strand.end5; e; e = e.n3) {
+                    monomers.push(e);
+                    if (e.strand !== strand || elements.get(e.id) !== e) consistent = false;
+                    if (e.n3 && e.n3.n5 !== e) consistent = false;
+                    if (e.n5 && e.n5.n3 !== e) consistent = false;
+                    if (e.n3 === strand.end5 || monomers.length > 1e6) break;
+                }
+                if (!circular && monomers[monomers.length - 1] !== strand.end3) consistent = false;
+                const sequence = monomers.map(e => e.type).join('');
+                if (strand.getSequence() !== sequence || strand.getLength() !== monomers.length) consistent = false;
+                let steps = 0, agreement = 0;
+                monomers.forEach(e => {
+                    if (!e.n5 || !e.isNucleotide()) return;
+                    agreement += Math.sign(e.n5.getPos().sub(e.getPos()).dot(e.getA3()));
+                    steps++;
+                });
+                return { sequence, circular, consistent, polarity: steps ? +(agreement / steps).toFixed(2) : null };
+            });
+            result.systems.push(strands);
+        });
+        elements.forEach(e => {
+            if (!e.isNucleotide() || !e.pair) return;
+            result.pairs.total++;
+            if (e.pair.pair !== e) result.pairs.nonReciprocal++;
+            if (!complementary(e.type, e.pair.type)) result.pairs.mismatched++;
+            const ns = x => x.getInstanceParameter3('nsOffsets');
+            if (ns(e).distanceTo(ns(e.pair)) > Nucleotide.PAIR_CUTOFF || e.getA1().dot(e.pair.getA1()) > Nucleotide.PAIR_MAX_A1_DOT) result.pairs.tooFar++;
+        });
+        return result;
+    });
+}
+
+module.exports = { topology, test, expect, loadFiles, waitForSystems, waitForConfiguration, waitForNote, notes, instancingSummary, expectFilledInstancing, pairStats };
