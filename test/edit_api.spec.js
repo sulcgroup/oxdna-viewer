@@ -395,6 +395,15 @@ test.describe('edit.getSequence and edit.setSequence', () => {
         expect(await sequences(app)).toEqual(['ATTGAC']);
     });
 
+    test('several strands are read and written in ascending strand order, each 5\'->3\'', async ({ app }) => {
+        await app.evaluate(() => { edit.createStrand('ACGTAC'); edit.createStrand('GGGCCC'); });
+        // The elements are given in the opposite order: the result must not depend on it
+        expect(await app.evaluate(() => edit.getSequence(new Set([...systems[0].strands[1].getMonomers(true), ...systems[0].strands[0].getMonomers(true)]))))
+            .toBe('ACGTAC' + 'GGGCCC');
+        await app.evaluate(() => edit.setSequence(new Set([...systems[0].strands[1].getMonomers(true), ...systems[0].strands[0].getMonomers(true)]), 'TTTTTTCCCCCC'));
+        expect(await sequences(app)).toEqual(['TTTTTT', 'CCCCCC']);
+    });
+
     test('setting a duplex strand\'s sequence can update its partner', async ({ app }) => {
         await app.evaluate(() => edit.createStrand('ACGTAC', true));
         await app.evaluate(() => edit.setSequence(new Set(systems[0].strands[0].getMonomers()), 'GGATTC', true));

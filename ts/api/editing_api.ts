@@ -800,16 +800,19 @@ module edit{
     }
 
 
-    export function getSequence(elems: Set<BasicElement>) : string {
-        // Sort elements in 5' to 3' order
-        let strands = new Set<Strand>();
-        elems.forEach(e=>{strands.add(e.strand)});
-        let orderedElems = [];
-        Array.from(strands).sort((a,b)=>{return a.id<b.id ? 1:-1}).forEach(strand=>{
-            orderedElems.push(...strand.filter(e=>elems.has(e)));
-        });
+    /**
+     * The given elements in sequence order: strands in ascending order (by system, then strand id), each read 5' to 3'
+     */
+    function inSequenceOrder(elems: Set<BasicElement>): BasicElement[] {
+        const strands = new Set<Strand>();
+        elems.forEach(e => strands.add(e.strand));
+        return Array.from(strands)
+            .sort((a, b) => a.system.id - b.system.id || a.id - b.id)
+            .flatMap(strand => strand.filter(e => elems.has(e)));
+    }
 
-        return orderedElems.map(e=>{return e.type}).join('');
+    export function getSequence(elems: Set<BasicElement>) : string {
+        return inSequenceOrder(elems).map(e=>{return e.type}).join('');
     };
 
     export function setSequence(elems: Set<BasicElement>, sequence: string, setComplementaryBases?: boolean) {
@@ -818,13 +821,7 @@ module edit{
             notify(`You have ${elems.size} particles selected and ${sequence.length} letters in the sequence...doing my best`);
         }
 
-        // Sort elements in 5' to 3' order
-        let strands = new Set<Strand>();
-        elems.forEach(e=>{strands.add(e.strand)});
-        let orderedElems = [];
-        Array.from(strands).sort((a,b)=>{return a.id<b.id ? 1:-1}).forEach(strand=>{
-            orderedElems.push(...strand.filter(e=>elems.has(e)));
-        });
+        const orderedElems = inSequenceOrder(elems);
 
         console.log("set", orderedElems)
 

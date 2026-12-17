@@ -731,15 +731,18 @@ var edit;
         return addedElems;
     }
     edit.extendDuplex = extendDuplex;
+    /**
+     * The given elements in sequence order: strands in ascending order (by system, then strand id), each read 5' to 3'
+     */
+    function inSequenceOrder(elems) {
+        const strands = new Set();
+        elems.forEach(e => strands.add(e.strand));
+        return Array.from(strands)
+            .sort((a, b) => a.system.id - b.system.id || a.id - b.id)
+            .flatMap(strand => strand.filter(e => elems.has(e)));
+    }
     function getSequence(elems) {
-        // Sort elements in 5' to 3' order
-        let strands = new Set();
-        elems.forEach(e => { strands.add(e.strand); });
-        let orderedElems = [];
-        Array.from(strands).sort((a, b) => { return a.id < b.id ? 1 : -1; }).forEach(strand => {
-            orderedElems.push(...strand.filter(e => elems.has(e)));
-        });
-        return orderedElems.map(e => { return e.type; }).join('');
+        return inSequenceOrder(elems).map(e => { return e.type; }).join('');
     }
     edit.getSequence = getSequence;
     ;
@@ -748,13 +751,7 @@ var edit;
         if (elems.size != sequence.length) {
             notify(`You have ${elems.size} particles selected and ${sequence.length} letters in the sequence...doing my best`);
         }
-        // Sort elements in 5' to 3' order
-        let strands = new Set();
-        elems.forEach(e => { strands.add(e.strand); });
-        let orderedElems = [];
-        Array.from(strands).sort((a, b) => { return a.id < b.id ? 1 : -1; }).forEach(strand => {
-            orderedElems.push(...strand.filter(e => elems.has(e)));
-        });
+        const orderedElems = inSequenceOrder(elems);
         console.log("set", orderedElems);
         // Define a function to satisfy view.longCalculation callback
         let set = function () {
