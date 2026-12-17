@@ -6,9 +6,11 @@ A small web server on 127.0.0.1 serves oxView and the named files (and nothing e
 oxView opens with the files loaded in a new tab of the default browser. With --browser app it
 opens instead in a Chrome, Edge, Chromium or Brave app window (no tabs or address bar).
 
-oxView reads files from its URL (?file=...&file=...), so it needs no changes for this. The
-served index.html gets one extra line, an EventSource connection back to the server: when
-every oxView window has been closed for a few seconds, the server shuts down.
+The command returns as soon as the page is opening; the server carries on in a detached process
+(--foreground keeps it in this one). oxView reads files from its URL (?file=...&file=...), so it
+needs no changes for this. The served index.html gets one extra line, an EventSource connection
+back to the server: when every oxView window has been closed for a few seconds, the server shuts
+down.
 """
 import argparse
 import os
@@ -204,6 +206,51 @@ def make_server(handler, port: int) -> ThreadingHTTPServer:
     raise OSError("no free port")
 
 
+def open_browser(url: str, mode: str):
+    browser = find_app_browser() if mode == "app" else None
+    if browser:
+        subprocess.Popen([browser, f"--app={url}"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    elif mode != "none":
+        webbrowser.open(url)
+
+
+def serve(files: list[Path], port: int, verbose: bool, keep_running: bool, ready):
+    """Serve until the last window closes (or Ctrl-C with keep_running). ready(url) is called once
+    the server is listening."""
+    launcher = Launcher(find_app(), files, verbose)
+    server = make_server(launcher.handler(), port)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    ready(f"http://127.0.0.1:{server.server_address[1]}{launcher.page_path()}")
+    try:
+        if keep_running:
+            threading.Event().wait()
+        else:
+            launcher.wait_for_windows(server)
+    except KeyboardInterrupt:
+        server.shutdown()
+
+
+def serve_in_background(files: list[Path], port: int) -> str:
+    """Start the server in a detached copy of this script and return its URL once it is listening,
+    so the command returns straight away while the server lives on until the window closes."""
+    command = [sys.executable, str(Path(__file__).resolve()), "--serve-in-background", "--browser", "none"]
+    if port:
+        command += ["--port", str(port)]
+    command += [str(f) for f in files]
+    flags = {"creationflags": subprocess.DETACHED_PROCESS | subprocess.CREATE_NEW_PROCESS_GROUP} \
+        if sys.platform == "win32" else {"start_new_session": True}
+    child = subprocess.Popen(command, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
+                             text=True, **flags)
+    url = child.stdout.readline().strip()
+    if not url:
+        error = child.stderr.read().strip().splitlines()
+        sys.exit(error[-1] if error else "The oxView server didn't start.")
+    child.stdout.close()
+    child.stderr.close()
+    return url
+
+
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="oxview", description="Open structures in oxView.")
     parser.add_argument("files", nargs="*", type=Path,
@@ -212,9 +259,12 @@ def main(argv=None):
                         help="default: a tab in the default browser; app: a Chromium-based browser's app window "
                              "(no tabs or address bar), falling back to the default browser; none: only print the URL")
     parser.add_argument("--port", type=int, default=0, help=f"port to serve on (default {PREFERRED_PORT} if free)")
+    parser.add_argument("--foreground", action="store_true",
+                        help="serve from this process until the window closes, instead of returning straight away")
     parser.add_argument("--keep-running", action="store_true",
-                        help="keep serving after the last window closes, until Ctrl-C")
-    parser.add_argument("-v", "--verbose", action="store_true", help="log every request")
+                        help="serve in the foreground until Ctrl-C, even after the last window closes")
+    parser.add_argument("-v", "--verbose", action="store_true", help="serve in the foreground and log every request")
+    parser.add_argument("--serve-in-background", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
     files = [f.expanduser().resolve() for f in args.files]
@@ -222,27 +272,28 @@ def main(argv=None):
     if missing:
         parser.error("not a file: " + ", ".join(missing))
 
-    launcher = Launcher(find_app(), files, args.verbose)
-    server = make_server(launcher.handler(), args.port)
-    url = f"http://127.0.0.1:{server.server_address[1]}{launcher.page_path()}"
-    threading.Thread(target=server.serve_forever, daemon=True).start()
+    if args.serve_in_background:
+        # The detached server: report the URL to the command that started it, then go quiet
+        def ready(url):
+            print(url, flush=True)
+            devnull = os.open(os.devnull, os.O_WRONLY)
+            os.dup2(devnull, 1)
+            os.dup2(devnull, 2)
+        serve(files, args.port, False, False, ready)
+        return
 
-    browser = find_app_browser() if args.browser == "app" else None
-    if browser:
-        subprocess.Popen([browser, f"--app={url}"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                         stderr=subprocess.DEVNULL, start_new_session=True)
-    elif args.browser != "none":
-        webbrowser.open(url)
-    if args.browser == "none" or args.verbose:
-        print(url, flush=True)
+    if not (args.foreground or args.keep_running or args.verbose):
+        url = serve_in_background(files, args.port)
+        open_browser(url, args.browser)
+        if args.browser == "none":
+            print(url)
+        return
 
-    try:
-        if args.keep_running:
-            threading.Event().wait()
-        else:
-            launcher.wait_for_windows(server)
-    except KeyboardInterrupt:
-        server.shutdown()
+    def ready(url):
+        open_browser(url, args.browser)
+        if args.browser == "none" or args.verbose:
+            print(url, flush=True)
+    serve(files, args.port, args.verbose, args.keep_running, ready)
 
 
 if __name__ == "__main__":
