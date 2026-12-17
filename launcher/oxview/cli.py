@@ -1,6 +1,7 @@
 """Open structures in oxView from the command line, in a browser the user already has.
 
     oxview conf.top conf.dat [more files ...]
+    oxview                     (in a simulation folder: see files_in_folder)
 
 A small web server on 127.0.0.1 serves oxView and the named files (and nothing else), and
 oxView opens with the files loaded in a new tab of the default browser. With --browser app it
@@ -33,6 +34,103 @@ PREFERRED_PORT = 8766  # fixed when free, so the browser keeps oxView's saved se
 # window. The environment variables are for the tests.
 CLOSE_GRACE = float(os.environ.get("OXVIEW_CLOSE_GRACE", 5))
 CONNECT_TIMEOUT = float(os.environ.get("OXVIEW_CONNECT_TIMEOUT", 60))
+
+
+# Files this small or smaller are checked for being oxDNA input files; trajectories are far larger
+MAX_INPUT_BYTES = 1 << 20
+
+
+class FolderError(Exception):
+    """The files to open can't be worked out from the folder."""
+
+
+def is_candidate(path: Path) -> bool:
+    """A regular file that isn't hidden or an editor's backup (input~, #input#)."""
+    name = path.name
+    return path.is_file() and not name.startswith((".", "#", "~")) and not name.endswith("~")
+
+
+def read_input_file(path: Path) -> dict[str, str] | None:
+    """The top-level `key = value` settings of an oxDNA input file, or None if the file isn't one:
+    it must set topology and a configuration (lastconf_file or conf_file). Settings inside
+    { ... } blocks (observables) are skipped."""
+    try:
+        if path.stat().st_size > MAX_INPUT_BYTES:
+            return None
+        text = path.read_bytes().decode("utf-8")
+    except (OSError, UnicodeDecodeError):
+        return None
+    settings, depth = {}, 0
+    for line in text.splitlines():
+        line = line.split("#", 1)[0].strip()
+        if depth == 0 and "=" in line:
+            key, value = (part.strip() for part in line.split("=", 1))
+            if re.fullmatch(r"\w+", key) and value and value != "{":
+                settings[key] = value
+        depth = max(depth + line.count("{") - line.count("}"), 0)
+    if "topology" in settings and ("lastconf_file" in settings or "conf_file" in settings):
+        return settings
+    return None
+
+
+def is_configuration(path: Path) -> bool:
+    """An oxDNA configuration or trajectory: it starts with a `t = ` line, or the header of a
+    compressed trajectory."""
+    try:
+        with open(path, "rb") as f:
+            start = f.read(64)
+    except OSError:
+        return False
+    return start.startswith(b"OXD\x01") or re.match(rb"\s*t\s*=", start) is not None
+
+
+def files_from_input(folder: Path, path: Path, settings: dict[str, str]) -> tuple[list[Path], str]:
+    """An input file's topology and last configuration: lastconf_file, or conf_file if the
+    simulation hasn't written that yet."""
+    topology = folder / settings["topology"]
+    if not topology.is_file():
+        raise FolderError(f"{path.name} names the topology {settings['topology']}, which doesn't exist")
+    last, start = settings.get("lastconf_file"), settings.get("conf_file")
+    if last and (folder / last).is_file():
+        return [topology, folder / last], f"from {path.name}"
+    if start and (folder / start).is_file():
+        note = f", whose lastconf_file {last} doesn't exist yet" if last else ""
+        return [topology, folder / start], f"the conf_file of {path.name}{note}"
+    names = " or ".join(dict.fromkeys(n for n in (last, start) if n))
+    raise FolderError(f"{path.name} names the configuration {names}, which doesn't exist")
+
+
+def files_in_folder(folder: Path) -> tuple[list[Path], str]:
+    """The files to open when none are named, and a note saying where they came from.
+    1. One oxDNA input file (or several that name the same files): its topology and last
+       configuration (lastconf_file, or conf_file if the simulation hasn't written that yet).
+    2. No input file and one topology (.top): it and the most recently changed configuration.
+    Anything else is ambiguous, and raises FolderError."""
+    candidates = sorted((p for p in folder.iterdir() if is_candidate(p)), key=lambda p: p.name)
+    inputs = [(p, settings) for p in candidates if (settings := read_input_file(p)) is not None]
+    # Input files that name the same topology and configuration aren't ambiguous
+    by_files: dict[tuple[str, str], list[Path]] = {}
+    for p, settings in inputs:
+        key = (settings["topology"], settings.get("lastconf_file", settings.get("conf_file")))
+        by_files.setdefault(key, []).append(p)
+    if len(by_files) > 1:
+        commands = "\n".join(f"  oxview {top} {conf}    # {', '.join(p.name for p in paths)}"
+                              for (top, conf), paths in by_files.items())
+        raise FolderError(f"found {len(inputs)} oxDNA input files; name the files to open, for example\n{commands}")
+    if inputs:
+        return files_from_input(folder, *inputs[0])
+
+    topologies = [p for p in candidates if p.suffix == ".top"]
+    if not topologies:
+        raise FolderError("found no oxDNA input file or topology (.top) here; name the files to open")
+    if len(topologies) > 1:
+        raise FolderError(f"found no oxDNA input file and {len(topologies)} topologies "
+                          f"({', '.join(p.name for p in topologies)}); name the files to open")
+    configurations = [p for p in candidates if p not in topologies and is_configuration(p)]
+    if not configurations:
+        raise FolderError(f"found the topology {topologies[0].name} but no configuration; name the files to open")
+    newest = max(configurations, key=lambda p: p.stat().st_mtime)
+    return [topologies[0], newest], "the only topology, and the newest configuration"
 
 
 def version() -> str:
@@ -320,7 +418,9 @@ def serve_in_background(files: list[Path], port: int) -> str:
 def main(argv=None):
     parser = argparse.ArgumentParser(prog="oxview", description="Open structures in oxView.")
     parser.add_argument("files", nargs="*", type=Path,
-                        help="files to load, as you would drop them on oxView (e.g. a .top and a .dat)")
+                        help="files to load, as you would drop them on oxView (e.g. a .top and a .dat). "
+                             "With none, the folder's oxDNA input file says which (its topology and "
+                             "lastconf_file); without one, its only .top and newest configuration")
     parser.add_argument("--browser", choices=["default", "app", "none"], default="default",
                         help="default: a tab in the default browser; app: a Chromium-based browser's app window "
                              "(no tabs or address bar), falling back to the default browser; none: only print the URL")
@@ -335,6 +435,12 @@ def main(argv=None):
     args = parser.parse_args(argv)
 
     files = [f.expanduser().resolve() for f in args.files]
+    if not files and not args.serve_in_background:
+        try:
+            files, source = files_in_folder(Path.cwd())
+        except FolderError as e:
+            parser.error(str(e))
+        print(f"oxview: opening {' and '.join(f.name for f in files)} ({source})", file=sys.stderr)
     missing = [str(f) for f in files if not f.is_file()]
     if missing:
         parser.error("not a file: " + ", ".join(missing))

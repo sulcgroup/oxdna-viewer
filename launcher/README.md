@@ -28,6 +28,21 @@ oxview conf.top trajectory.dat
 oxview design.oxview
 ```
 
+In a simulation folder you can leave the files out:
+
+```sh
+cd my_simulation
+oxview
+```
+
+- If the folder has one oxDNA input file, `oxview` opens the `topology` and `lastconf_file` it names
+  (or its `conf_file`, if the simulation hasn't written the last configuration yet). Input files are
+  recognised by their contents, so any name works; editor backups such as `input~` are ignored.
+  Several input files that name the same two files count as one.
+- If there is no input file but exactly one topology (`.top`), it opens that and the most recently
+  changed configuration or trajectory.
+- Otherwise it stops and asks you to name the files, suggesting a command for each input file.
+
 | Option | |
 | --- | --- |
 | `--browser app` | open a Chrome, Edge, Chromium or Brave window without tabs or an address bar (falls back to the default browser) |

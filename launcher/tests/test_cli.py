@@ -282,3 +282,125 @@ def test_browser_choice(monkeypatch):
 
     cli.open_browser("http://127.0.0.1:1/index.html", "none")
     assert len(opened) == 2 and len(launched) == 1
+
+
+# With no files named, the folder says which: see cli.files_in_folder
+
+CONF = "t = 0\nb = 10 10 10\nE = 0 0 0\n0 0 0 1 0 0 0 0 1 0 0 0 0 0 0\n"
+INPUT = """## a simulation
+backend = CPU
+topology = {top}  # the structure
+conf_file = start.dat
+{lastconf}trajectory_file = trajectory.dat
+data_output_1 = {{
+    name = energy.dat
+    topology = not_this.top
+    col_1 = {{
+        type = potential_energy
+    }}
+}}
+"""
+
+
+def write_folder(folder, files):
+    """Write {name: text}; a name ending in @N gets modification time N."""
+    for name, text in files.items():
+        name, _, mtime = name.partition("@")
+        (folder / name).write_text(text)
+        if mtime:
+            os.utime(folder / name, (int(mtime), int(mtime)))
+
+
+def input_file(top="structure.top", lastconf="last_conf.dat"):
+    return INPUT.format(top=top, lastconf=f"lastconf_file = {lastconf}\n" if lastconf else "")
+
+
+def opened(folder):
+    from oxview.cli import files_in_folder
+    files, _ = files_in_folder(folder)
+    return [f.name for f in files]
+
+
+def ambiguous(folder):
+    from oxview.cli import FolderError, files_in_folder
+    with pytest.raises(FolderError) as e:
+        files_in_folder(folder)
+    return str(e.value)
+
+
+def test_folder_with_one_input_file(tmp_path):
+    # its topology and lastconf_file, not the newer trajectory, the topology inside the
+    # observable block, or the editor's backup of the input
+    write_folder(tmp_path, {"run_input": input_file(), "run_input~": input_file("old.top"),
+                            "structure.top": "2 1\n", "not_this.top": "2 1\n", "start.dat": CONF,
+                            "last_conf.dat@1000": CONF, "trajectory.dat@2000": CONF * 3, "energy.dat": "0 1 2\n"})
+    assert opened(tmp_path) == ["structure.top", "last_conf.dat"]
+
+
+def test_input_file_whose_last_configuration_isnt_written_yet(tmp_path):
+    write_folder(tmp_path, {"input": input_file(), "structure.top": "2 1\n", "start.dat": CONF})
+    assert opened(tmp_path) == ["structure.top", "start.dat"]
+    write_folder(tmp_path, {"input": input_file(lastconf=None)})  # or doesn't name one
+    assert opened(tmp_path) == ["structure.top", "start.dat"]
+
+
+def test_input_files_that_name_the_same_files_are_not_ambiguous(tmp_path):
+    write_folder(tmp_path, {"input_relax": input_file(), "input_run": input_file(), "structure.top": "2 1\n",
+                            "last_conf.dat": CONF})
+    assert opened(tmp_path) == ["structure.top", "last_conf.dat"]
+
+
+def test_input_files_that_name_different_files_are_ambiguous(tmp_path):
+    write_folder(tmp_path, {"input_relax": input_file(lastconf="relaxed.dat"), "input_run": input_file(),
+                            "structure.top": "2 1\n", "relaxed.dat": CONF, "last_conf.dat": CONF})
+    message = ambiguous(tmp_path)
+    assert "found 2 oxDNA input files" in message
+    assert "oxview structure.top relaxed.dat    # input_relax" in message
+    assert "oxview structure.top last_conf.dat    # input_run" in message
+
+
+def test_input_file_naming_missing_files(tmp_path):
+    write_folder(tmp_path, {"input": input_file()})
+    assert ambiguous(tmp_path) == "input names the topology structure.top, which doesn't exist"
+    write_folder(tmp_path, {"structure.top": "2 1\n"})
+    assert ambiguous(tmp_path) == "input names the configuration last_conf.dat or start.dat, which doesn't exist"
+
+
+def test_folder_with_one_topology_and_no_input_file(tmp_path):
+    # the newest configuration (a trajectory counts); other .dat files, the topology and large
+    # files are not configurations, whatever their age
+    write_folder(tmp_path, {"structure.top": "2 1\n", "old.dat@1000": CONF, "traj.dat@2000": CONF * 3,
+                            "energy.dat@3000": "0 1 2\n", "notes.txt@4000": "topology = x\n"})
+    (tmp_path / "compressed.zst").write_bytes(b"OXD\x01\x01\x03\x00\x00")
+    os.utime(tmp_path / "compressed.zst", (1500, 1500))
+    assert opened(tmp_path) == ["structure.top", "traj.dat"]
+    os.utime(tmp_path / "compressed.zst", (5000, 5000))
+    assert opened(tmp_path) == ["structure.top", "compressed.zst"]
+    # a large file isn't read as an input file
+    (tmp_path / "big").write_text(input_file() + "#" * (1 << 20))
+    assert opened(tmp_path) == ["structure.top", "compressed.zst"]
+
+
+def test_folders_that_are_ambiguous(tmp_path):
+    assert ambiguous(tmp_path) == "found no oxDNA input file or topology (.top) here; name the files to open"
+    write_folder(tmp_path, {"a.top": "2 1\n"})
+    assert ambiguous(tmp_path) == "found the topology a.top but no configuration; name the files to open"
+    write_folder(tmp_path, {"b.top": "2 1\n", "conf.dat": CONF})
+    assert ambiguous(tmp_path) == "found no oxDNA input file and 2 topologies (a.top, b.top); name the files to open"
+
+
+def test_no_arguments_opens_what_the_folder_says(tmp_path):
+    write_folder(tmp_path, {"input": input_file(), "structure.top": "2 1\n", "last_conf.dat": CONF})
+    process, url = start_foreground(cwd=tmp_path)
+    try:
+        assert [p.rsplit("/", 1)[1] for p in file_paths(url)] == ["structure.top", "last_conf.dat"]
+    finally:
+        process.kill()
+        _, err = process.communicate()
+    assert "oxview: opening structure.top and last_conf.dat (from input)" in err
+
+
+def test_no_arguments_in_an_ambiguous_folder_is_an_error(tmp_path):
+    result = oxview(cwd=tmp_path)
+    assert result.returncode == 2
+    assert "found no oxDNA input file or topology" in result.stderr
