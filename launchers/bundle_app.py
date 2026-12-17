@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Copy the files oxView needs at runtime into a directory, for the launchers to serve.
+"""Copy the files oxView needs at runtime into a directory, for the launcher to serve.
 
     python launchers/bundle_app.py DEST [--script URL ...]
 
