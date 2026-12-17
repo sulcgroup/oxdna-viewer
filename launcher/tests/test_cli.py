@@ -144,8 +144,12 @@ def test_serves_byte_ranges(server, structure):
     assert get_range("bytes=2550-") == (206, f"bytes 2550-{size - 1}/{size}", data[2550:])
     assert get_range("bytes=-5") == (206, f"bytes {size - 5}-{size - 1}/{size}", data[-5:])
     assert get_range(f"bytes={size}-") == (416, f"bytes */{size}", b"")
-    # several ranges at once are not supported: the whole file
-    assert get_range("bytes=0-1, 5-6") == (200, None, data)
+    assert get_range("BYTES=1-2") == (206, f"bytes 1-2/{size}", data[1:3])
+    assert get_range("bytes=-0") == (416, f"bytes */{size}", b"")
+    # ranges that are ignored, as Python 3.16's http.server ignores them: the whole file
+    assert get_range("bytes=0-1, 5-6") == (200, None, data)  # several ranges
+    assert get_range("bytes=20-10") == (200, None, data)  # reversed
+    assert get_range("items=0-5") == (200, None, data)  # another unit
 
 
 def test_everything_the_page_loads_is_served(server):

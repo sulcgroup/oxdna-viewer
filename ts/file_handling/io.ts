@@ -33,10 +33,12 @@ async function readRange(file: Blob | RemoteFile, start: number, end: number): P
     end = Math.min(end, file.size);
     if (end <= start) return new ArrayBuffer(0);
     const response = await fetch(file.url, { headers: { Range: `bytes=${start}-${end - 1}` } });
-    if (response.status !== 206) {
-        throw new Error(`the server did not return bytes ${start}-${end - 1} of ${file.name} (HTTP ${response.status})`);
-    }
-    return response.arrayBuffer();
+    // A range covering the whole file may be answered with the whole file (200), as Python's
+    // http.server does from 3.16
+    const wholeFile = start === 0 && end === file.size;
+    if (response.status === 206 || (response.status === 200 && wholeFile)) return response.arrayBuffer();
+    response.body?.cancel();
+    throw new Error(`the server did not return bytes ${start}-${end - 1} of ${file.name} (HTTP ${response.status})`);
 }
 
 // Returns the parsed header if the file starts with the OXD magic, otherwise null.

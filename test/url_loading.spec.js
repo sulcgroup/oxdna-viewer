@@ -10,8 +10,10 @@ const TOP = 'test/resources/DNA_duplex_newtop.top';
 const TRAJ = 'test/resources/DNA_duplex_trajectory.dat'; // 5 frames, frame i at t = i * 1000
 const TRAJ_BYTES = fs.readFileSync(path.join(__dirname, '..', TRAJ));
 
-// Serve the trajectory, answering Range requests if `ranges`; returns the Range header of each request
-async function serveTrajectory(page, ranges) {
+// Serve the trajectory, answering Range requests if `ranges`; returns the Range header of each request.
+// With `wholeFileAs200`, a range covering the whole file gets the whole file with status 200, as
+// Python's http.server does from 3.16.
+async function serveTrajectory(page, ranges, { wholeFileAs200 = false } = {}) {
     const requested = [];
     await page.route('**/' + path.basename(TRAJ), route => {
         const range = route.request().headers()['range'];
@@ -19,6 +21,7 @@ async function serveTrajectory(page, ranges) {
         const m = /^bytes=(\d+)-(\d+)$/.exec(range || '');
         if (!ranges || !m) return route.fulfill({ status: 200, body: TRAJ_BYTES });
         const start = +m[1], end = Math.min(+m[2] + 1, TRAJ_BYTES.length);
+        if (wholeFileAs200 && start === 0 && end === TRAJ_BYTES.length) return route.fulfill({ status: 200, body: TRAJ_BYTES });
         route.fulfill({
             status: 206,
             headers: { 'Content-Range': `bytes ${start}-${end - 1}/${TRAJ_BYTES.length}`, 'Accept-Ranges': 'bytes' },
@@ -62,6 +65,16 @@ test('a trajectory from a server that answers Range requests is read in pieces, 
 
     expect(requested.length).toBeGreaterThan(1);
     expect(requested.filter(r => r === undefined), 'requests for the whole trajectory').toEqual([]);
+    expect(errors).toEqual([]);
+});
+
+test('a server may answer a range covering the whole trajectory with the whole file', async ({ page }) => {
+    const requested = await serveTrajectory(page, true, { wholeFileAs200: true });
+    const errors = await openWithFiles(page, TOP, TRAJ);
+    expect(await page.evaluate(() => systems[0].reader.datFile instanceof Blob)).toBe(false);
+    // the indexing worker asks for one 50 MB chunk, which is the whole file and comes back as a 200
+    expect(requested).toContain(`bytes=0-${TRAJ_BYTES.length - 1}`);
+    for (const idx of [4, 2]) await showFrame(page, idx);
     expect(errors).toEqual([]);
 });
 

@@ -167,7 +167,7 @@ class Launcher:
                 with f:
                     size = os.fstat(f.fileno()).st_size
                     # oxView reads large trajectories a piece at a time with Range requests
-                    byte_range = parse_range(self.headers.get("Range"), size)
+                    byte_range = requested_byte_range(self.headers.get("Range"), size)
                     if byte_range == "unsatisfiable":
                         self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
                         self.send_header("Content-Range", f"bytes */{size}")
@@ -230,19 +230,21 @@ class Launcher:
         server.shutdown()
 
 
-def parse_range(header: str | None, size: int):
+def requested_byte_range(header: str | None, size: int):
     """The (start, end) byte span a single-range `Range: bytes=...` header asks for, with end
     exclusive; None to send the whole file (no header, or one this server doesn't handle, such
-    as several ranges); "unsatisfiable" if the range lies outside the file."""
-    m = re.fullmatch(r"\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*", header or "")
-    if not m or m[1] == m[2] == "":
+    as several ranges or a reversed one); "unsatisfiable" if the range lies outside the file.
+    The same rules as SimpleHTTPRequestHandler's own Range support (Python 3.16), which this
+    server doesn't use for the named files because they live outside the app directory."""
+    m = re.fullmatch(r"\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*", header or "", re.ASCII | re.IGNORECASE)
+    if not m or m[1] == m[2] == "" or (m[1] and m[2] and int(m[1]) > int(m[2])):
         return None
     if m[1] == "":  # the last n bytes
         n = int(m[2])
         return (max(size - n, 0), size) if n and size else "unsatisfiable"
     start = int(m[1])
     end = min(int(m[2]) + 1, size) if m[2] else size
-    if start >= size or end <= start:
+    if start >= size:
         return "unsatisfiable"
     return start, end
 
