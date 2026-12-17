@@ -2,9 +2,9 @@
 
     oxview conf.top conf.dat [more files ...]
 
-A small web server on 127.0.0.1 serves oxView and the named files (and nothing else), and a
-Chrome, Edge, Chromium or Brave window in app mode (no tabs or address bar) opens
-oxView with the files loaded. Without one of those browsers, the default browser is used.
+A small web server on 127.0.0.1 serves oxView and the named files (and nothing else), and
+oxView opens with the files loaded in a new tab of the default browser. With --browser app it
+opens instead in a Chrome, Edge, Chromium or Brave app window (no tabs or address bar).
 
 oxView reads files from its URL (?file=...&file=...), so it needs no changes for this. The
 served index.html gets one extra line, an EventSource connection back to the server: when
@@ -208,9 +208,9 @@ def main(argv=None):
     parser = argparse.ArgumentParser(prog="oxview", description="Open structures in oxView.")
     parser.add_argument("files", nargs="*", type=Path,
                         help="files to load, as you would drop them on oxView (e.g. a .top and a .dat)")
-    parser.add_argument("--browser", choices=["app", "default", "none"], default="app",
-                        help="app: a Chromium-based browser's app window, falling back to the default browser; "
-                             "default: a tab in the default browser; none: only print the URL")
+    parser.add_argument("--browser", choices=["default", "app", "none"], default="default",
+                        help="default: a tab in the default browser; app: a Chromium-based browser's app window "
+                             "(no tabs or address bar), falling back to the default browser; none: only print the URL")
     parser.add_argument("--port", type=int, default=0, help=f"port to serve on (default {PREFERRED_PORT} if free)")
     parser.add_argument("--keep-running", action="store_true",
                         help="keep serving after the last window closes, until Ctrl-C")

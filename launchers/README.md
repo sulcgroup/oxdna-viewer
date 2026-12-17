@@ -11,16 +11,15 @@ Both use the same copy of oxView, made by `bundle_app.py`: about 6 MB of runtime
 
 ## Python launcher (`python/`)
 
-A command (`oxview`) that serves oxView and the named files on `127.0.0.1`, then opens them in a browser
-the user already has. With Chrome, Edge, Chromium or Brave installed, it opens an app window (no tabs or
-address bar); otherwise it opens a tab in the default browser. oxView loads the files from its URL
-(`?file=...`), which it already supports.
+A command (`oxview`) that serves oxView and the named files on `127.0.0.1`, then opens them in a new tab
+of the default browser. With `--browser app` it opens a Chrome, Edge, Chromium or Brave app window (no tabs
+or address bar) instead. oxView loads the files from its URL (`?file=...`), which it already supports.
 
 ```sh
 cd launchers/python
 python ../bundle_app.py oxview_launcher/app   # copy oxView into the package
 pip install .
-oxview conf.top conf.dat                      # --browser default|none, --port, --keep-running, -v
+oxview conf.top conf.dat                      # --browser app|none, --port, --keep-running, -v
 ```
 
 In a development checkout, `pip install -e .` (or `python -m oxview_launcher`) serves the repository
