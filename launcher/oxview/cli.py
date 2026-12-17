@@ -14,6 +14,7 @@ down.
 """
 import argparse
 import os
+import re
 import secrets
 import shutil
 import subprocess
@@ -27,8 +28,20 @@ from pathlib import Path
 from urllib.parse import quote, unquote, urlsplit
 
 PREFERRED_PORT = 8766  # fixed when free, so the browser keeps oxView's saved settings between runs
-CLOSE_GRACE = 5.0  # seconds without a window before shutting down (covers page reloads)
-CONNECT_TIMEOUT = 60.0  # seconds to wait for the first window
+# Seconds without a window before shutting down (covers page reloads), and to wait for the first
+# window. The environment variables are for the tests.
+CLOSE_GRACE = float(os.environ.get("OXVIEW_CLOSE_GRACE", 5))
+CONNECT_TIMEOUT = float(os.environ.get("OXVIEW_CONNECT_TIMEOUT", 60))
+
+
+def version() -> str:
+    # Read from the file rather than imported: the background server runs this file as a script
+    path = Path(__file__).resolve().parent / "_version.py"
+    if path.is_file():
+        match = re.search(r'__version__ = "([^"]+)"', path.read_text(encoding="utf-8"))
+        if match:
+            return match.group(1)
+    return "0.0.0.dev0"
 
 
 def find_app() -> Path:
@@ -43,7 +56,7 @@ def find_app() -> Path:
     for path in candidates:
         if (path / "index.html").is_file() and (path / "dist").is_dir():
             return path
-    sys.exit("Can't find the oxView files. Set OXVIEW_APP to a directory made by launchers/bundle_app.py.")
+    sys.exit("Can't find the oxView files. Reinstall oxview, or in a checkout run launcher/build.py --bundle-only.")
 
 
 def find_app_browser() -> str | None:
@@ -195,11 +208,17 @@ class Launcher:
         server.shutdown()
 
 
+class Server(ThreadingHTTPServer):
+    daemon_threads = True
+    # On Windows, SO_REUSEADDR lets a second server bind a port that is already in use, so two
+    # oxview commands would share 8766 instead of the second moving to a free port
+    allow_reuse_address = sys.platform != "win32"
+
+
 def make_server(handler, port: int) -> ThreadingHTTPServer:
-    ThreadingHTTPServer.daemon_threads = True
     for p in ([port] if port else [PREFERRED_PORT, 0]):
         try:
-            return ThreadingHTTPServer(("127.0.0.1", p), handler)
+            return Server(("127.0.0.1", p), handler)
         except OSError:
             if port:
                 raise
@@ -264,6 +283,7 @@ def main(argv=None):
     parser.add_argument("--keep-running", action="store_true",
                         help="serve in the foreground until Ctrl-C, even after the last window closes")
     parser.add_argument("-v", "--verbose", action="store_true", help="serve in the foreground and log every request")
+    parser.add_argument("--version", action="version", version=f"%(prog)s {version()}")
     parser.add_argument("--serve-in-background", action="store_true", help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
 
