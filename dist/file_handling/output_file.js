@@ -412,29 +412,6 @@ function makeTextFile(filename, text) {
     downloadBlob(new Blob([text], { type: 'text' }), filename);
 }
 ;
-function makeIndxFile(indxarray) {
-    let write = () => {
-        let text = "";
-        indxarray.forEach(ind => {
-            ind.forEach((sub, si) => {
-                if (si != 0 && si != sub.length - 1) {
-                    text += " ";
-                }
-                text += sub.toString(); // Add particle id
-            });
-            // Newline between each particles array
-            text += '\n';
-        });
-        makeTextFile("index.txt", text);
-    };
-    if (indxarray.length == 0) {
-        notify("Index Data is Empty");
-        return;
-    }
-    else {
-        write();
-    }
-}
 function makeNetworkJSONFile(nid) {
     makeTextFile("network.json", JSON.stringify(networks[nid].toJson()));
 }

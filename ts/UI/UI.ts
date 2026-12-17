@@ -1023,7 +1023,6 @@ class fluxGraph {
     chartconfig; // Controls all the settings for the graph, made up of the chartdata and chartoptions variables, see chartjs for more info
     datasetCount: number; // how many datasets are currently displayed on the graph
     gids: number[]; // stores graph data indices of the datasets in global graphDatasets currently displayed on the graph
-    currentindexinfo: number[][]; // stores indexing information to generate rmsf datasets, mass discretization outputs here
 
     constructor(type, units) {
         this.title = 'Flux Chart';
@@ -1053,7 +1052,6 @@ class fluxGraph {
         this.type = type;
         this.temp = 0;
         this.chart = null;
-        this.currentindexinfo = [];
         this.fluxWindowOpen = false;
 
         // Specific to the chart
@@ -1351,7 +1349,6 @@ class fluxGraph {
         const InstMassSys = newElems.map(e => new InstanceCopy(e));
         editHistory.add(new RevertableAddition(InstMassSys, newElems));
 
-        // flux.prepIndxButton(ret["indx"]);
     }
 
     initializeGraph() {
@@ -1439,38 +1436,6 @@ class fluxGraph {
         } else {
             this.removeDatafromGraph(gid);
         }
-    };
-
-    applyCurrentIndx(mode:string = "avg") {
-        if(this.gids.length != 1){
-            notify("Please Select a Single Dataset to Apply Indexing To");
-            return;
-        }
-        let gid = this.gids[0];
-        let GD = graphDatasets[gid];
-        this.toggleData(gid);
-        try {
-            let newData = [];
-            let newXData = [];
-            if(mode == 'avg'){
-                let currentYdata =  this.currentindexinfo.map(d => { //get particle numbers same as index
-                    return d.map(x => {return GD.data[x]});
-                })
-                for(let i = 0; i < this.currentindexinfo.length; i++){
-                    let parents = this.currentindexinfo[i]; //list of particle ids representing each particle i
-                    let parentvals = currentYdata[i].slice();
-                    let avg = parentvals.reduce((a, b) => a+b)/parents.length; //average
-                    newData.push(avg);
-                    newXData.push(i);
-                }
-                GD.xdata = newXData.slice();
-                GD.data = newData.slice();
-                GD.label += ' avg_indexed';
-            }
-        } catch (e) {
-            notify("Indexing could not be applied")
-        }
-        this.toggleData(gid);
     };
 
     changeUnits(newunits: string) {
@@ -1611,15 +1576,6 @@ class fluxGraph {
         this.gids.forEach(g => {
             makeFluctuationFile(g);
         });
-    };
-
-    prepIndxButton(indx){
-        let ib = document.getElementById('indxbutton');
-        ib.onclick = function(){makeIndxFile(indx)};
-        flux.currentindexinfo = indx.slice();
-        // $('indxbutton').on("click", function() {
-        //     makeIndxFile(indx);
-        // })
     };
 
     prepJSONButton(net: Network){ // this function doesn't really belong here

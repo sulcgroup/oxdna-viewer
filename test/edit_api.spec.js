@@ -462,26 +462,3 @@ test.describe('edit.move_to', () => {
         expect(result.rigid).toBe(true);
     });
 });
-
-test.describe('edit.discretizeMass', () => {
-    test('discretizeMass replaces particles by one sphere per occupied cell, at the cell\'s centre of mass', async ({ app }) => {
-        await loadDuplex(app);
-        const result = await app.evaluate(() => {
-            const elems = [...elements.values()];
-            const { elems: spheres, indx } = edit.discretizeMass(elems, 10);
-            const offsets = spheres.map((s, i) => {
-                const c = new THREE.Vector3();
-                indx[i].forEach(j => c.add(elems[j].getPos()));
-                return s.getPos().distanceTo(c.divideScalar(indx[i].length));
-            });
-            return {
-                totalMass: spheres.reduce((sum, s) => sum + s.mass, 0),
-                massMatchesCell: spheres.every((s, i) => s.mass === indx[i].length),
-                everyParticleOnce: indx.flat().sort((a, b) => a - b).join() === elems.map((_, i) => i).join(),
-                maxOffset: Math.max(...offsets),
-            };
-        });
-        expect(result).toMatchObject({ totalMass: 22, massMatchesCell: true, everyParticleOnce: true });
-        expect(result.maxOffset).toBeLessThan(1e-4);
-    });
-});

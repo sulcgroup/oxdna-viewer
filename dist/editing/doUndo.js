@@ -175,30 +175,6 @@ class RevertableDeletion extends RevertableEdit {
     }
     ;
 }
-class RevertableMassDiscretization extends RevertableEdit {
-    victims;
-    newbies;
-    constructor(victims, newelements, newinstcopies) {
-        const saved = victims.map(e => new InstanceCopy(e));
-        let undo = function () {
-            // delete added mass particles
-            edit.deleteElements(this.newbies);
-            // add original system back
-            this.victims = edit.addElements(saved);
-        };
-        let redo = function () {
-            // delete original Elements
-            edit.deleteElements(this.victims);
-            // Add the new elements
-            this.newbies = edit.addElements(newinstcopies);
-        };
-        super(undo, redo);
-        // construct and save discretizedMassSystem
-        this.victims = victims;
-        this.newbies = newelements;
-    }
-    ;
-}
 class RevertableNetworkCreation extends RevertableEdit {
     /**
      * @param cutoff if given, the network gets ANM springs between particles closer than this (Å)
