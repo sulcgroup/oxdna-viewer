@@ -174,33 +174,37 @@ class Nucleotide extends BasicElement {
             return parseInt(c);
         }
     }
+    // Maximum distance between nucleoside centres, and the most parallel a1 vectors may be, for two nucleotides to pair
+    static PAIR_CUTOFF = 0.6;
+    static PAIR_MAX_A1_DOT = -0.85;
+    // Whether the sequence and connectivity allow this nucleotide to pair with e (geometry is checked separately)
+    isPairCandidate(e) {
+        const thisType = this.getTypeNumber();
+        const otherType = e.getTypeNumber();
+        return this.n3 != e && this.n5 != e &&
+            thisType != otherType && ((thisType + otherType) % 3 == 0 ||
+            (this.isRNA && ((e.type == 'G' && this.type == 'U') || (e.type == 'U' && this.type == 'G'))));
+    }
+    // Find this nucleotide's base-pairing partner in its system with a single scan. Building a PairGrid
+    // also takes a pass over the system, so for many nucleotides build one PairGrid and query it repeatedly.
     findPair() {
         let bestCandidate = null;
-        let bestDist = 0.6;
-        let thisPos = this.getInstanceParameter3("nsOffsets");
-        let sys = this.getSystem();
-        let strandCount = sys.strands.length;
-        for (let i = 0; i < strandCount; i++) { //for every strand in the System
-            let strand = sys.strands[i];
-            if (strand.isNucleicAcid()) {
-                strand.forEach((e) => {
-                    if (this.n3 != e && this.n5 != e &&
-                        this.getTypeNumber() != e.getTypeNumber() && ((this.getTypeNumber() + e.getTypeNumber()) % 3 == 0 ||
-                        (this.isRNA && ((e.type == 'G' && this.type == 'U') || (e.type == 'U' && this.type == 'G'))))) {
-                        //check distance
-                        let dist = e.getInstanceParameter3("nsOffsets").distanceTo(thisPos);
-                        if (dist < bestDist) {
-                            //check orientation
-                            let orient = e.getA1().dot(this.getA1());
-                            if (orient < -0.85) {
-                                bestCandidate = e;
-                                bestDist = dist;
-                            }
-                        }
+        let bestDist = Nucleotide.PAIR_CUTOFF;
+        const thisPos = this.getInstanceParameter3("nsOffsets");
+        const thisA1 = this.getA1();
+        this.getSystem().strands.forEach(strand => {
+            if (!strand.isNucleicAcid())
+                return;
+            strand.forEach((e) => {
+                if (e instanceof Nucleotide && this.isPairCandidate(e)) {
+                    const dist = e.getInstanceParameter3("nsOffsets").distanceTo(thisPos);
+                    if (dist < bestDist && e.getA1().dot(thisA1) < Nucleotide.PAIR_MAX_A1_DOT) {
+                        bestCandidate = e;
+                        bestDist = dist;
                     }
-                });
-            }
-        }
+                }
+            });
+        });
         return bestCandidate;
     }
     isPaired() {
@@ -245,3 +249,70 @@ class Nucleotide extends BasicElement {
     }
 }
 ;
+/**
+ * Spatial index of a system's nucleotides for base-pair searches. Nucleotides are bucketed into cells the
+ * size of the pairing cutoff, so a query only compares against the 27 surrounding cells instead of the whole
+ * system. Positions are read when the grid is built, so build a new grid after the structure has moved.
+ */
+class PairGrid {
+    nucleotides = [];
+    pos;
+    a1;
+    cells = new Map();
+    constructor(system) {
+        system.strands.forEach(strand => {
+            if (strand.isNucleicAcid()) {
+                strand.forEach((e) => { if (e instanceof Nucleotide)
+                    this.nucleotides.push(e); });
+            }
+        });
+        // Read positions and orientations once, as getInstanceParameter3 and getA1 allocate
+        this.pos = new Float64Array(this.nucleotides.length * 3);
+        this.a1 = new Float64Array(this.nucleotides.length * 3);
+        this.nucleotides.forEach((e, i) => {
+            const p = e.getInstanceParameter3("nsOffsets");
+            const a = e.getA1();
+            this.pos.set([p.x, p.y, p.z], i * 3);
+            this.a1.set([a.x, a.y, a.z], i * 3);
+            const key = this.cellKey(PairGrid.cellOf(p.x), PairGrid.cellOf(p.y), PairGrid.cellOf(p.z));
+            const cell = this.cells.get(key);
+            if (cell) {
+                cell.push(i);
+            }
+            else {
+                this.cells.set(key, [i]);
+            }
+        });
+    }
+    static cellOf(x) {
+        return Math.floor(x / Nucleotide.PAIR_CUTOFF);
+    }
+    cellKey(cx, cy, cz) {
+        return `${cx},${cy},${cz}`;
+    }
+    // The closest nucleotide that e can pair with, or null. Ties go to the one listed first in the system.
+    findPair(e) {
+        const p = e.getInstanceParameter3("nsOffsets");
+        const a = e.getA1();
+        const [cx, cy, cz] = [PairGrid.cellOf(p.x), PairGrid.cellOf(p.y), PairGrid.cellOf(p.z)];
+        let best = -1;
+        let bestDist = Nucleotide.PAIR_CUTOFF;
+        for (let dx = -1; dx <= 1; dx++)
+            for (let dy = -1; dy <= 1; dy++)
+                for (let dz = -1; dz <= 1; dz++) {
+                    const cell = this.cells.get(this.cellKey(cx + dx, cy + dy, cz + dz));
+                    if (!cell)
+                        continue;
+                    for (const j of cell) {
+                        const dist = Math.hypot(this.pos[j * 3] - p.x, this.pos[j * 3 + 1] - p.y, this.pos[j * 3 + 2] - p.z);
+                        if ((dist < bestDist || (dist === bestDist && best >= 0 && j < best)) &&
+                            a.x * this.a1[j * 3] + a.y * this.a1[j * 3 + 1] + a.z * this.a1[j * 3 + 2] < Nucleotide.PAIR_MAX_A1_DOT &&
+                            e.isPairCandidate(this.nucleotides[j])) {
+                            best = j;
+                            bestDist = dist;
+                        }
+                    }
+                }
+        return best >= 0 ? this.nucleotides[best] : null;
+    }
+}

@@ -124,23 +124,37 @@ var lut, devs;
 const editHistory = new EditHistory(); // Track do/undo
 var tmpSystems = []; // Track memory for newly created systems
 var topologyEdited = false; // to keep track of if the topology was edited at any point.
+// Remove a system's meshes from the scene
+function removeSystemMeshes(system) {
+    [system.backbone, system.nucleoside, system.connector, system.bbconnector, system.dummyBackbone].forEach(mesh => {
+        if (mesh && mesh.parent) {
+            mesh.parent.remove(mesh);
+        }
+    });
+}
+// Remove a single system and its elements from the scene, e.g. when its files turn out to be unusable
+function removeSystem(system) {
+    removeSystemMeshes(system);
+    // Delete from the highest id down so the element map can reclaim the ids
+    const ids = [];
+    system.strands.forEach(strand => strand.forEach(e => { ids.push(e.id); }));
+    ids.sort((a, b) => b - a).forEach(id => {
+        selectedBases.delete(elements.get(id));
+        elements.delete(id);
+    });
+    const index = systems.indexOf(system);
+    if (index >= 0) {
+        systems.splice(index, 1);
+    }
+    render();
+}
 function resetScene(resetCamera = true) {
     elements.reset();
     while (systems.length > 0) {
-        systems[systems.length - 1].backbone.parent.remove(systems[systems.length - 1].backbone);
-        systems[systems.length - 1].nucleoside.parent.remove(systems[systems.length - 1].nucleoside);
-        systems[systems.length - 1].connector.parent.remove(systems[systems.length - 1].connector);
-        systems[systems.length - 1].bbconnector.parent.remove(systems[systems.length - 1].bbconnector);
-        systems[systems.length - 1].dummyBackbone.parent.remove(systems[systems.length - 1].dummyBackbone);
-        systems.pop();
+        removeSystemMeshes(systems.pop());
     }
     while (tmpSystems.length > 0) {
-        tmpSystems[tmpSystems.length - 1].backbone.parent.remove(tmpSystems[tmpSystems.length - 1].backbone);
-        tmpSystems[tmpSystems.length - 1].nucleoside.parent.remove(tmpSystems[tmpSystems.length - 1].nucleoside);
-        tmpSystems[tmpSystems.length - 1].connector.parent.remove(tmpSystems[tmpSystems.length - 1].connector);
-        tmpSystems[tmpSystems.length - 1].bbconnector.parent.remove(tmpSystems[tmpSystems.length - 1].bbconnector);
-        tmpSystems[tmpSystems.length - 1].dummyBackbone.parent.remove(tmpSystems[tmpSystems.length - 1].dummyBackbone);
-        tmpSystems.pop();
+        removeSystemMeshes(tmpSystems.pop());
     }
     selectedBases.clear();
     clusterCounter = 0; //idk about this one...
@@ -239,24 +253,28 @@ render();
 function findBasepairs(min_length = 0) {
     systems.forEach(system => {
         if (!system.checkedForBasepairs) {
-            system.strands.forEach(strand => {
-                if (strand.getLength() >= min_length)
-                    strand.forEach(e => {
-                        if (e instanceof Nucleotide) {
-                            if (!e.pair) {
-                                e.pair = e.findPair();
-                                if (e.pair) {
-                                    e.pair.pair = e;
-                                }
-                            }
-                        }
-                    });
-            });
+            findBasepairsInSystem(system, min_length);
         }
         system.checkedForBasepairs = true;
     });
 }
 ;
+// Pair up the unpaired nucleotides of a system (on strands of at least min_length) using one PairGrid
+function findBasepairsInSystem(system, min_length = 0) {
+    const grid = new PairGrid(system);
+    system.strands.forEach(strand => {
+        if (strand.getLength() >= min_length) {
+            strand.forEach(e => {
+                if (e instanceof Nucleotide && !e.pair) {
+                    e.pair = grid.findPair(e);
+                    if (e.pair) {
+                        e.pair.pair = e;
+                    }
+                }
+            });
+        }
+    });
+}
 // Utility function to pick a random element from list
 function randomChoice(l) {
     return l[Math.floor(Math.random() * l.length)];

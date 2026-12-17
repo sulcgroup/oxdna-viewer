@@ -87,37 +87,26 @@ module api{
 
     //toggles the nuceloside colors on and off
     export function toggleBaseColors() {
+        // Keep the state on the view so that later recoloring (selection, sequence changes) respects it
+        view.baseColorsGrey = !view.baseColorsGrey;
         elements.forEach(
             (e: BasicElement) => {
                 if (e.strand == null) return
-                let sys = e.getSystem();
-                let sid = e.sid;
-                if (e.dummySys !== null) {
-                    sys = e.dummySys
-                    sid = e.sid;
-                }
-                //because the precision of the stored color value (32-bit) and defined color value (64-bit) are different,
-                //you have to do some weird casting to get them to be comparable.
-                let tmp = e.getInstanceParameter3("nsColors") //maybe this shouldn't be a vector3...
-                let c = [tmp.x.toPrecision(6), tmp.y.toPrecision(6), tmp.z.toPrecision(6)];
-                let g = [GREY.r.toPrecision(6), GREY.g.toPrecision(6), GREY.b.toPrecision(6)];
-                if (JSON.stringify(c)==JSON.stringify(g)){
-                    let newC = e.elemToColor(e.type);
-                    sys.fillVec('nsColors', 3, sid, [newC.r, newC.g, newC.b])
+                if (e instanceof Nucleotide) {
+                    const sys = e.dummySys !== null ? e.dummySys : e.getSystem();
+                    const newC = e.nucleosideColor();
+                    sys.fillVec('nsColors', 3, e.sid, [newC.r, newC.g, newC.b]);
                 }
                 else {
-                    sys.fillVec('nsColors', 3, sid,[GREY.r, GREY.g, GREY.b]);
+                    // Amino acids and generic spheres color their side chain together with the backbone
+                    e.updateColor();
                 }
             }
         )
-        for (let i = 0; i < systems.length; i++) {
-            systems[i].nucleoside.geometry["attributes"].instanceColor.needsUpdate = true;
-        }
-        if (tmpSystems.length > 0) {
-            tmpSystems.forEach ((s) => {
-                s.nucleoside.geometry["attributes"].instanceColor.needsUpdate = true;
-            })
-        }
+        systems.concat(tmpSystems).forEach(s => {
+            s.backbone.geometry["attributes"].instanceColor.needsUpdate = true;
+            s.nucleoside.geometry["attributes"].instanceColor.needsUpdate = true;
+        });
         render();
     }
     
@@ -351,8 +340,9 @@ module api{
             const focus = controls.target;
             const fov = camera.fov*Math.PI/180; //convert to radians
             const pos = camera.position;
-            let width = 2*Math.tan(fov/2)*focus.distanceTo(pos);
-            let height = width/camera.aspect;
+            // fov is the vertical field of view, so this is the height visible at the focus
+            let height = 2*Math.tan(fov/2)*focus.distanceTo(pos);
+            let width = height*camera.aspect;
             const up = camera.up;
             const quat = camera.quaternion;
             let cameraHeading = new THREE.Vector3(0, 0, -1);
@@ -371,18 +361,18 @@ module api{
             scene.remove(camera);
             camera = newCam;
             controls.object = camera;
+            transformControls.camera = camera;
             scene.add(camera);
 
             document.getElementById("cameraSwitch").innerHTML = "Perspective";
         }
         else if (camera instanceof THREE.OrthographicCamera) {
-            //get camera parameters
-            const far = camera.far;
-            const near = camera.near;
+            //get camera parameters (the orthographic depth range is fitted to the scene, so it isn't carried over)
             const focus = controls.target;
             const pos = camera.position;
             const up = camera.up;
-            let fov = 2*Math.atan((((camera.right-camera.left)/2))/focus.distanceTo(pos))*180/Math.PI;
+            // Vertical field of view that shows the same height at the focus (which shrinks as the orthographic camera zooms in)
+            let fov = 2*Math.atan((((camera.top-camera.bottom)/2/camera.zoom))/focus.distanceTo(pos))*180/Math.PI;
             
             //if the camera is upside down, you need to flip the fov for the perspective camera
             if (camera.left > camera.right) {
@@ -390,12 +380,13 @@ module api{
             }
 
             //create a new camera with same properties as old one
-            let newCam = createPerspectiveCamera(fov, near, far, pos.toArray());
+            let newCam = createPerspectiveCamera(fov, PERSPECTIVE_NEAR, PERSPECTIVE_FAR, pos.toArray());
             newCam.up = up;
             newCam.lookAt(focus);
             scene.remove(camera);
             camera = newCam;
             controls.object = camera;
+            transformControls.camera = camera;
             scene.add(camera);
 
             document.getElementById("cameraSwitch").innerHTML = "Orthographic";

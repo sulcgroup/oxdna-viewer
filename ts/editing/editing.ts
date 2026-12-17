@@ -504,29 +504,3 @@ function copyNetworkWrapper(nid: number) {
     net.copyNetwork(newNid);
     clearSelection();
 }
-
-function discretizeMassWrapper(option: number){
-    if (selectedBases.size == 0) { // Need Elements
-        notify("Please select Bases", "alert");
-        return;
-    }
-    let cellSize = view.getInputNumber("cellSize");
-    if (cellSize <= 0 || typeof(cellSize) != "number" || isNaN(cellSize)) { //Valid value for cellsize
-        notify("Please Enter Valid Cell Size into the Cell Size Box", "alert");
-        return;
-    } else {
-        let elems = Array.from(selectedBases); // Save so that we can clear the selection
-        clearSelection();
-        let ret;
-        if(option == 0){
-            ret = edit.discretizeMass(elems, cellSize);
-        } else if (option == 1) {
-            // cellsize is the placed particle radius
-            ret  = edit.discretizeDensity(elems, 0.2, cellSize);
-        }
-
-        const InstMassSys = ret["elems"].map(e => new InstanceCopy(e));
-        editHistory.add(new RevertableAddition(InstMassSys, ret["elems"]));
-        flux.prepIndxButton(ret["indx"]);
-    }
-}

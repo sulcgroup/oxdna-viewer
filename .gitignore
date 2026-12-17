@@ -96,3 +96,6 @@ out/
 
 # Mac Double
 ._*
+# Playwright
+test-results/
+playwright-report/

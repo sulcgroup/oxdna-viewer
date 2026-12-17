@@ -76,7 +76,15 @@ async function handleFiles(files: File[]) {
         const ext = fileName.split(".").pop();
 
         // These file types lead to creation of a new system(s)
-        if      (ext === "top") { systemFiles.push(new File2reader(files[i], "topology", await identifyTopologyParser(files[i]))); }
+        if      (ext === "top") {
+            const topologyParser = await identifyTopologyParser(files[i]);
+            // An unreadable topology was already reported to the user; the other files depend on it, so stop here
+            if (topologyParser === undefined) {
+                renderer.domElement.style.cursor = "auto";
+                return;
+            }
+            systemFiles.push(new File2reader(files[i], "topology", topologyParser));
+        }
         else if (ext === "oxview") { systemFiles.push(new File2reader(files[i], "oxview", readOxViewFile)); }
         else if (ext === "pdb" || ext === "pdb1" || ext === "pdb2") { systemFiles.push(new File2reader(files[i], "pdb", readPdbFile)); }
         else if (ext === "cif" || ext === "mmcif") { systemFiles.push(new File2reader(files[i], "mmcif", readMmcifFile)); }
@@ -134,6 +142,10 @@ async function handleFiles(files: File[]) {
                 resolve(systems[systems.length - 1]);
             } else if (systemFiles.length == 1) {
                 const sysPromise = systemFiles[0].reader(systemFiles[0].file, systemHelpers);
+                // A topology has no positions, so nothing is drawn until a configuration arrives
+                if (systemFiles[0].type === "topology" && !auxFiles.some(f => f.type === "trajectory")) {
+                    sysPromise.then(() => notify("Topology loaded! Please drop a configuration to display."));
+                }
                 sysPromise.then((system) => resolve(system));
             } else {
                 throw new Error("Systems must be defined by a single file (there can be helper files)!");

@@ -2350,7 +2350,16 @@ function makeTrapsFromPairs() {
     let stiffness = parseFloat((document.getElementById("txtForceValue") as HTMLInputElement).value);
     let nopairs = !systems.every(sys => sys.checkedForBasepairs);
     if (nopairs) {
-            ask("No basepair info found", "Do you want to run an automatic basepair search?",
+            let nucleotides = 0;
+            let paired = 0;
+            elements.forEach(e => {
+                if (e instanceof Nucleotide) {
+                    nucleotides++;
+                    if (e.isPaired()) paired++;
+                }
+            });
+            const title = paired > 0 ? `${paired} of ${nucleotides} nucleotides have base pairs` : "No basepair info found";
+            ask(title, paired > 0 ? "Do you want to run an automatic search for additional base pairs?" : "Do you want to run an automatic basepair search?",
             ()=>{view.longCalculation(findBasepairs, view.basepairMessage, makeTrapsFromPairs)})
     }
 

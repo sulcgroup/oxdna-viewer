@@ -460,6 +460,7 @@ class View {
     nucleosideScale = 1;
     connectorScale = 1;
     bbconnectorScale = 1;
+    baseColorsGrey = false; // toggled by api.toggleBaseColors()
     constructor(doc) {
         this.doc = doc;
         // Initialise toggle groups
@@ -762,51 +763,63 @@ class View {
         let elem = document.getElementById('saveImageResolution');
         elem.innerHTML = `${width} x ${height}`;
     }
-    scaleCanvas(scalingFactor = 2) {
-        const width = canvas.width;
-        const height = canvas.height;
-        canvas.width = width * scalingFactor;
-        canvas.height = height * scalingFactor;
-        const ctx = canvas.getContext('webgl');
-        ctx.viewport(0, 0, canvas.width, canvas.height);
-        render();
-    }
     saveCanvasImage(scaleFactor) {
         if (scaleFactor === undefined) {
             scaleFactor = parseFloat(document.getElementById('saveImageScalingFactor').value);
         }
-        function saveImage() {
-            canvas.toBlob(function (blob) {
-                var a = document.createElement('a');
-                var url = URL.createObjectURL(blob);
-                a.href = url;
-                a.download = 'canvas.png';
-                setTimeout(() => a.click(), 10);
-            }, 'image/png', 1.0);
-            //get the colorbar too
-            if (colorbarScene.children.length != 0) {
-                renderColorbar();
-                colorbarCanvas.toBlob(function (blob) {
-                    var a = document.createElement('a');
-                    var url = URL.createObjectURL(blob);
-                    a.href = url;
-                    a.download = 'colorbar.png';
-                    setTimeout(() => a.click(), 20);
-                }, 'image/png', 1.0);
+        const width = Math.round(canvas.width * scaleFactor);
+        const height = Math.round(canvas.height * scaleFactor);
+        // WebGL silently caps its drawing buffer (around 33 megapixels in Chrome), so instead of enlarging
+        // the WebGL canvas, render the image in canvas-sized tiles and assemble them in a 2D canvas.
+        // The 2D canvas is then the limit; these are the smallest common limits across browsers.
+        const MAX_SIDE = 32767;
+        const MAX_AREA = 268435456;
+        if (width > MAX_SIDE || height > MAX_SIDE || width * height > MAX_AREA) {
+            const maxFactor = Math.floor(Math.min(MAX_SIDE / canvas.width, MAX_SIDE / canvas.height, Math.sqrt(MAX_AREA / (canvas.width * canvas.height))) * 10) / 10;
+            notify(`A ${width} x ${height} image is larger than browsers can save. Please use a scaling factor of at most ${maxFactor}.`, "alert");
+            return;
+        }
+        const output = document.createElement('canvas');
+        output.width = width;
+        output.height = height;
+        const ctx = output.getContext('2d');
+        if (!ctx) {
+            notify("Not enough memory to create an image this large, please try a smaller scaling factor", "alert");
+            return;
+        }
+        const tileWidth = canvas.width;
+        const tileHeight = canvas.height;
+        // The camera's view offset is in units of its full view, so the tiles must keep the canvas' aspect ratio
+        const viewCamera = camera;
+        try {
+            for (let y = 0; y < height; y += tileHeight) {
+                for (let x = 0; x < width; x += tileWidth) {
+                    viewCamera.setViewOffset(width, height, x, y, tileWidth, tileHeight);
+                    render();
+                    ctx.drawImage(canvas, x, y);
+                }
             }
         }
-        new Promise((resolve) => {
-            this.scaleCanvas(scaleFactor);
-            resolve('success');
-        }).then(() => {
-            try {
-                saveImage();
+        finally {
+            viewCamera.clearViewOffset();
+            render();
+        }
+        const download = (blob, fileName) => {
+            if (!blob) {
+                notify("Image is too large to save, please try a smaller scaling factor", "alert");
+                return;
             }
-            catch (error) {
-                notify("Canvas is too large to save, please try a smaller scaling factor", "alert");
-            }
-            this.scaleCanvas(1 / scaleFactor);
-        });
+            const a = document.createElement('a');
+            a.href = URL.createObjectURL(blob);
+            a.download = fileName;
+            setTimeout(() => a.click(), 10);
+        };
+        output.toBlob(blob => download(blob, 'canvas.png'), 'image/png', 1.0);
+        //get the colorbar too
+        if (colorbarScene.children.length != 0) {
+            renderColorbar();
+            colorbarCanvas.toBlob(blob => download(blob, 'colorbar.png'), 'image/png', 1.0);
+        }
     }
     longCalculation(calc, message, callback) {
         let activity = Metro.activity.open({
@@ -966,7 +979,6 @@ class fluxGraph {
     chartconfig; // Controls all the settings for the graph, made up of the chartdata and chartoptions variables, see chartjs for more info
     datasetCount; // how many datasets are currently displayed on the graph
     gids; // stores graph data indices of the datasets in global graphDatasets currently displayed on the graph
-    currentindexinfo; // stores indexing information to generate rmsf datasets, mass discretization outputs here
     constructor(type, units) {
         this.title = 'Flux Chart';
         this.xaxislabel = 'Particle ID';
@@ -995,7 +1007,6 @@ class fluxGraph {
         this.type = type;
         this.temp = 0;
         this.chart = null;
-        this.currentindexinfo = [];
         this.fluxWindowOpen = false;
         // Specific to the chart
         this.charttype = 'line';
@@ -1290,7 +1301,6 @@ class fluxGraph {
         addSystemToScene(dumb); // add tmpSys to scene
         const InstMassSys = newElems.map(e => new InstanceCopy(e));
         editHistory.add(new RevertableAddition(InstMassSys, newElems));
-        // flux.prepIndxButton(ret["indx"]);
     }
     initializeGraph() {
         // onCreate parameter of toggleWindow won't initialize this correctly
@@ -1379,39 +1389,6 @@ class fluxGraph {
         else {
             this.removeDatafromGraph(gid);
         }
-    }
-    ;
-    applyCurrentIndx(mode = "avg") {
-        if (this.gids.length != 1) {
-            notify("Please Select a Single Dataset to Apply Indexing To");
-            return;
-        }
-        let gid = this.gids[0];
-        let GD = graphDatasets[gid];
-        this.toggleData(gid);
-        try {
-            let newData = [];
-            let newXData = [];
-            if (mode == 'avg') {
-                let currentYdata = this.currentindexinfo.map(d => {
-                    return d.map(x => { return GD.data[x]; });
-                });
-                for (let i = 0; i < this.currentindexinfo.length; i++) {
-                    let parents = this.currentindexinfo[i]; //list of particle ids representing each particle i
-                    let parentvals = currentYdata[i].slice();
-                    let avg = parentvals.reduce((a, b) => a + b) / parents.length; //average
-                    newData.push(avg);
-                    newXData.push(i);
-                }
-                GD.xdata = newXData.slice();
-                GD.data = newData.slice();
-                GD.label += ' avg_indexed';
-            }
-        }
-        catch (e) {
-            notify("Indexing could not be applied");
-        }
-        this.toggleData(gid);
     }
     ;
     changeUnits(newunits) {
@@ -1546,15 +1523,6 @@ class fluxGraph {
         this.gids.forEach(g => {
             makeFluctuationFile(g);
         });
-    }
-    ;
-    prepIndxButton(indx) {
-        let ib = document.getElementById('indxbutton');
-        ib.onclick = function () { makeIndxFile(indx); };
-        flux.currentindexinfo = indx.slice();
-        // $('indxbutton').on("click", function() {
-        //     makeIndxFile(indx);
-        // })
     }
     ;
     prepJSONButton(net) {

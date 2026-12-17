@@ -31,7 +31,12 @@ async function identifyTopologyParser(topFile:File) {
     }
 
     else {
-        notify("ERROR: Topology format not recognized", 'error')
+        const declared = parseInt(l0[0]);
+        if (!isNaN(declared)) {
+            notify(`${topFile.name}: the header declares ${declared} particles, but the file lists ${lines.length - 1}. The topology file is incomplete or corrupted.`, 'alert');
+        } else {
+            notify(`${topFile.name}: topology format not recognized`, 'alert');
+        }
         return undefined
     }
 }
@@ -482,6 +487,10 @@ function parseOxViewString(s: string) {
                     if ('bp' in d) {e.pair = elements.get(newElementIds.get(d.bp));}
                 });
             });
+            // Files saved by oxView record whether the base pairs are complete
+            if (sysData.checkedForBasepairs) {
+                sysData.createdSystem.checkedForBasepairs = true;
+            }
             sysData.createdSystem.fillDefaultColors(); // do this here after strands have been connected
         });
         
@@ -525,6 +534,11 @@ function parseOxViewString(s: string) {
                     }
                 });
             });
+            if (sys.hasReversedPolarity()) {
+                notify("The strands in this file run in the wrong direction (3' and 5' neighbours are swapped), so it will not simulate correctly. " +
+                    "This is a known bug in .oxview files written by older versions of tacoxDNA: regenerate the file with an updated tacoxDNA, " +
+                    "or convert the original design with File > Import.", "warning", true);
+            }
             // Finally, we can add the system to the scene
             addSystemToScene(sys);
             
