@@ -17,6 +17,7 @@ import os
 import re
 import secrets
 import shutil
+import socketserver
 import subprocess
 import sys
 import threading
@@ -213,6 +214,12 @@ class Server(ThreadingHTTPServer):
     # On Windows, SO_REUSEADDR lets a second server bind a port that is already in use, so two
     # oxview commands would share 8766 instead of the second moving to a free port
     allow_reuse_address = sys.platform != "win32"
+
+    def server_bind(self):
+        # HTTPServer.server_bind also looks up socket.getfqdn(host), a reverse DNS lookup that can
+        # take 30 s on some Macs; the name is never used, so bind without it
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = self.server_address[:2]
 
 
 def make_server(handler, port: int) -> ThreadingHTTPServer:
