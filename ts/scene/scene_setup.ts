@@ -8,7 +8,32 @@
 //);
 
 // scene update call definition
+// An orthographic camera's depth buffer is spread evenly between near and far, so with the perspective camera's
+// range (0.1 to 999999) neighbouring spheres can't be told apart in depth and their overlaps jitter.
+// Fit near and far to the depth range of the loaded particles instead, padded by the simulation box so that
+// it and the other scene objects around the particles aren't clipped. An orthographic near plane may be negative.
+function fitOrthographicDepth(cam: THREE.OrthographicCamera) {
+    const dir = cam.getWorldDirection(new THREE.Vector3());
+    const p = cam.position;
+    let min = Infinity, max = -Infinity;
+    systems.concat(tmpSystems).forEach(sys => {
+        const cm = sys.cmOffsets;
+        if (!cm) return;
+        for (let i = 0; i < cm.length; i += 3) {
+            const depth = (cm[i] - p.x) * dir.x + (cm[i + 1] - p.y) * dir.y + (cm[i + 2] - p.z) * dir.z;
+            if (depth < min) min = depth;
+            if (depth > max) max = depth;
+        }
+    });
+    if (min > max) return; // nothing loaded
+    const margin = Math.max(5, box.length());
+    cam.near = min - margin;
+    cam.far = max + margin;
+    cam.updateProjectionMatrix();
+}
+
 function render() {
+    if (camera instanceof THREE.OrthographicCamera) fitOrthographicDepth(camera);
     pointlight.position.copy(camera.position);
     renderer.render(scene, camera);
     //renderer.render(pickingScene, camera);
@@ -71,7 +96,10 @@ const BLACK = new THREE.Color(0x000000);
 const WHITE = new THREE.Color();
 const scene = new THREE.Scene();
 
-camera = createPerspectiveCamera(45, 0.1, 999999, [100, 0, 0]); //create camera
+// Depth range of the perspective camera. The orthographic camera fits its own range to the scene (see fitOrthographicDepth).
+const PERSPECTIVE_NEAR = 0.1;
+const PERSPECTIVE_FAR = 999999;
+camera = createPerspectiveCamera(45, PERSPECTIVE_NEAR, PERSPECTIVE_FAR, [100, 0, 0]); //create camera
 const refQ = camera.quaternion.clone();
 
 // import canvas capture library - used in video creation

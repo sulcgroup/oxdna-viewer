@@ -44,6 +44,7 @@ THREE.TrackballControls = function ( object, domElement ) {
 	var EPS = 0.000001;
 
 	var lastPosition = new THREE.Vector3();
+	var lastZoom = object.zoom;
 
 	var _state = STATE.NONE,
 		_prevState = STATE.NONE,
@@ -353,11 +354,13 @@ THREE.TrackballControls = function ( object, domElement ) {
 
 		_this.object.lookAt( _this.target );
 
-		if ( lastPosition.distanceToSquared( _this.object.position ) > EPS ) {
+		// An orthographic camera zooms without moving, so a change of zoom must redraw too
+		if ( lastPosition.distanceToSquared( _this.object.position ) > EPS || lastZoom !== _this.object.zoom ) {
 
 			_this.dispatchEvent( changeEvent );
 
 			lastPosition.copy( _this.object.position );
+			lastZoom = _this.object.zoom;
 
 		}
 

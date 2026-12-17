@@ -178,16 +178,35 @@ test.describe('Orthographic camera (#40)', () => {
         expect(await app.evaluate(() => transformControls.camera === camera)).toBe(true);
         expect(await viewHeight()).toBeCloseTo(perspectiveHeight, 1);
 
-        // The mouse wheel changes the orthographic zoom (moving an orthographic camera does nothing)
+        // The depth range is fitted to the structure. With the perspective camera's 0.1 to 999999, an orthographic
+        // depth buffer can't separate overlapping spheres, and their overlaps jitter on a real GPU.
+        const [near, far] = await app.evaluate(() => [camera.near, camera.far]);
+        expect(far - near).toBeLessThan(1000);
+        const depths = await app.evaluate(() => {
+            const dir = camera.getWorldDirection(new THREE.Vector3());
+            return [...elements.values()].map(e => e.getPos().sub(camera.position).dot(dir));
+        });
+        expect(Math.min(...depths)).toBeGreaterThan(near);
+        expect(Math.max(...depths)).toBeLessThan(far);
+
+        // The mouse wheel changes the orthographic zoom (moving an orthographic camera does nothing), and the
+        // view is redrawn by the app's own update loop, although the camera hasn't moved
         const zoom = await app.evaluate(() => camera.zoom);
         const box = await app.locator('canvas').first().boundingBox();
         await app.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+        // Count draws of the main scene only: hovering also renders the picking scene
+        await app.evaluate(() => {
+            window.__renders = 0;
+            const original = renderer.render.bind(renderer);
+            renderer.render = (s, c) => { if (s === scene) window.__renders++; return original(s, c); };
+        });
         await app.mouse.wheel(0, -500);
-        await app.waitForFunction(zoom => { controls.update(); return camera.zoom > zoom; }, zoom);
+        await app.waitForFunction(zoom => camera.zoom > zoom && window.__renders > 0, zoom);
 
         const orthographicHeight = await viewHeight();
         await app.evaluate(() => api.switchCamera());
         expect(await app.evaluate(() => camera instanceof THREE.PerspectiveCamera)).toBe(true);
+        expect(await app.evaluate(() => [camera.near, camera.far])).toEqual([0.1, 999999]);
         expect(await app.evaluate(() => transformControls.camera === camera)).toBe(true);
         expect(await viewHeight()).toBeCloseTo(orthographicHeight, 1);
     });

@@ -367,9 +367,7 @@ module api{
             document.getElementById("cameraSwitch").innerHTML = "Perspective";
         }
         else if (camera instanceof THREE.OrthographicCamera) {
-            //get camera parameters
-            const far = camera.far;
-            const near = camera.near;
+            //get camera parameters (the orthographic depth range is fitted to the scene, so it isn't carried over)
             const focus = controls.target;
             const pos = camera.position;
             const up = camera.up;
@@ -382,7 +380,7 @@ module api{
             }
 
             //create a new camera with same properties as old one
-            let newCam = createPerspectiveCamera(fov, near, far, pos.toArray());
+            let newCam = createPerspectiveCamera(fov, PERSPECTIVE_NEAR, PERSPECTIVE_FAR, pos.toArray());
             newCam.up = up;
             newCam.lookAt(focus);
             scene.remove(camera);
