@@ -1,0 +1,249 @@
+"""Open structures in oxView from the command line, in a browser the user already has.
+
+    oxview conf.top conf.dat [more files ...]
+
+A small web server on 127.0.0.1 serves oxView and the named files (and nothing else), and a
+Chrome, Edge, Chromium or Brave window in app mode (no tabs or address bar) opens
+oxView with the files loaded. Without one of those browsers, the default browser is used.
+
+oxView reads files from its URL (?file=...&file=...), so it needs no changes for this. The
+served index.html gets one extra line, an EventSource connection back to the server: when
+every oxView window has been closed for a few seconds, the server shuts down.
+"""
+import argparse
+import os
+import secrets
+import shutil
+import subprocess
+import sys
+import threading
+import time
+import webbrowser
+from http import HTTPStatus
+from http.server import SimpleHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import quote, unquote, urlsplit
+
+PREFERRED_PORT = 8766  # fixed when free, so the browser keeps oxView's saved settings between runs
+CLOSE_GRACE = 5.0  # seconds without a window before shutting down (covers page reloads)
+CONNECT_TIMEOUT = 60.0  # seconds to wait for the first window
+
+
+def find_app() -> Path:
+    """The oxView files: $OXVIEW_APP, the copy bundled into the package, or the repository
+    this package sits in (for development)."""
+    candidates = []
+    if os.environ.get("OXVIEW_APP"):
+        candidates.append(Path(os.environ["OXVIEW_APP"]))
+    here = Path(__file__).resolve().parent
+    candidates.append(here / "app")
+    candidates.extend(here.parents)
+    for path in candidates:
+        if (path / "index.html").is_file() and (path / "dist").is_dir():
+            return path
+    sys.exit("Can't find the oxView files. Set OXVIEW_APP to a directory made by launchers/bundle_app.py.")
+
+
+def find_app_browser() -> str | None:
+    """A Chromium-based browser, which can open a page as an app window."""
+    if sys.platform == "darwin":
+        for app in ["Google Chrome", "Microsoft Edge", "Chromium", "Brave Browser"]:
+            for root in ["/Applications", str(Path.home() / "Applications")]:
+                exe = Path(root) / f"{app}.app" / "Contents" / "MacOS" / app
+                if exe.is_file():
+                    return str(exe)
+    elif sys.platform == "win32":
+        for root in [os.environ.get(v) for v in ("PROGRAMFILES", "PROGRAMFILES(X86)", "LOCALAPPDATA")]:
+            if not root:
+                continue
+            for rel in [r"Google\Chrome\Application\chrome.exe", r"Microsoft\Edge\Application\msedge.exe",
+                        r"BraveSoftware\Brave-Browser\Application\brave.exe"]:
+                exe = Path(root) / rel
+                if exe.is_file():
+                    return str(exe)
+    else:
+        for name in ["google-chrome", "google-chrome-stable", "chromium", "chromium-browser",
+                     "microsoft-edge", "brave-browser"]:
+            exe = shutil.which(name)
+            if exe:
+                return exe
+    return None
+
+
+class Launcher:
+    def __init__(self, app: Path, files: list[Path], verbose: bool):
+        self.app = app
+        self.files = files
+        self.verbose = verbose
+        # Data and the heartbeat live under a random prefix that only the page knows
+        self.prefix = f"/__oxview/{secrets.token_urlsafe(16)}"
+        self.windows = 0
+        self.ever_connected = False
+        self.last_seen = time.monotonic()
+        self.lock = threading.Lock()
+
+    def file_url(self, i: int, path: Path) -> str:
+        return f"{self.prefix}/files/{i}/{quote(path.name)}"
+
+    def page_path(self) -> str:
+        query = "&".join("file=" + quote(self.file_url(i, f), safe="") for i, f in enumerate(self.files))
+        return "/index.html" + ("?" + query if query else "")
+
+    def handler(self):
+        launcher = self
+
+        class Handler(SimpleHTTPRequestHandler):
+            def __init__(self, *args, **kwargs):
+                super().__init__(*args, directory=str(launcher.app), **kwargs)
+
+            def log_message(self, fmt, *args):
+                if launcher.verbose:
+                    super().log_message(fmt, *args)
+
+            def end_headers(self):
+                # Always serve the current files: the bundled app changes between versions
+                self.send_header("Cache-Control", "no-store")
+                super().end_headers()
+
+            def do_GET(self):
+                # Refuse requests addressed to another host name, so a web page can't reach
+                # this server by pointing its own domain at 127.0.0.1 (DNS rebinding)
+                host = (self.headers.get("Host") or "").rsplit(":", 1)[0]
+                if host not in ("127.0.0.1", "localhost"):
+                    return self.send_error(HTTPStatus.FORBIDDEN)
+                path = unquote(urlsplit(self.path).path)
+                if path in ("/", "/index.html"):
+                    return self.send_index()
+                if path == launcher.prefix + "/alive":
+                    return self.heartbeat()
+                if path.startswith(launcher.prefix + "/files/"):
+                    return self.send_data(path[len(launcher.prefix + "/files/"):])
+                if path.startswith("/__oxview/"):
+                    return self.send_error(HTTPStatus.NOT_FOUND)
+                return super().do_GET()
+
+            def do_HEAD(self):
+                self.send_error(HTTPStatus.METHOD_NOT_ALLOWED)
+
+            def send_bytes(self, body: bytes, content_type: str):
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", content_type)
+                self.send_header("Content-Length", str(len(body)))
+                self.end_headers()
+                self.wfile.write(body)
+
+            def send_index(self):
+                html = (launcher.app / "index.html").read_text(encoding="utf-8")
+                tag = f"<script>new EventSource('{launcher.prefix}/alive');</script>\n"
+                self.send_bytes(html.replace("</body>", tag + "</body>", 1).encode(), "text/html; charset=utf-8")
+
+            def send_data(self, rest: str):
+                index, _, name = rest.partition("/")
+                if not index.isdigit() or int(index) >= len(launcher.files):
+                    return self.send_error(HTTPStatus.NOT_FOUND)
+                path = launcher.files[int(index)]
+                if name != path.name:
+                    return self.send_error(HTTPStatus.NOT_FOUND)
+                try:
+                    with open(path, "rb") as f:
+                        self.send_response(HTTPStatus.OK)
+                        self.send_header("Content-Type", "application/octet-stream")
+                        self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size))
+                        self.end_headers()
+                        shutil.copyfileobj(f, self.wfile)
+                except OSError:
+                    self.send_error(HTTPStatus.NOT_FOUND)
+
+            def heartbeat(self):
+                # A server-sent event stream held open by each oxView window. Writing to it
+                # fails once the window is gone.
+                self.send_response(HTTPStatus.OK)
+                self.send_header("Content-Type", "text/event-stream")
+                self.end_headers()
+                with launcher.lock:
+                    launcher.windows += 1
+                    launcher.ever_connected = True
+                try:
+                    while True:
+                        self.wfile.write(b": alive\n\n")
+                        self.wfile.flush()
+                        time.sleep(1)
+                except OSError:
+                    pass
+                finally:
+                    with launcher.lock:
+                        launcher.windows -= 1
+                        launcher.last_seen = time.monotonic()
+
+        return Handler
+
+    def wait_for_windows(self, server: ThreadingHTTPServer):
+        start = time.monotonic()
+        while True:
+            time.sleep(0.5)
+            with self.lock:
+                if self.windows > 0:
+                    continue
+                if not self.ever_connected:
+                    if time.monotonic() - start > CONNECT_TIMEOUT:
+                        print("No oxView window connected, stopping.", file=sys.stderr)
+                        break
+                elif time.monotonic() - self.last_seen > CLOSE_GRACE:
+                    break
+        server.shutdown()
+
+
+def make_server(handler, port: int) -> ThreadingHTTPServer:
+    ThreadingHTTPServer.daemon_threads = True
+    for p in ([port] if port else [PREFERRED_PORT, 0]):
+        try:
+            return ThreadingHTTPServer(("127.0.0.1", p), handler)
+        except OSError:
+            if port:
+                raise
+    raise OSError("no free port")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(prog="oxview", description="Open structures in oxView.")
+    parser.add_argument("files", nargs="*", type=Path,
+                        help="files to load, as you would drop them on oxView (e.g. a .top and a .dat)")
+    parser.add_argument("--browser", choices=["app", "default", "none"], default="app",
+                        help="app: a Chromium-based browser's app window, falling back to the default browser; "
+                             "default: a tab in the default browser; none: only print the URL")
+    parser.add_argument("--port", type=int, default=0, help=f"port to serve on (default {PREFERRED_PORT} if free)")
+    parser.add_argument("--keep-running", action="store_true",
+                        help="keep serving after the last window closes, until Ctrl-C")
+    parser.add_argument("-v", "--verbose", action="store_true", help="log every request")
+    args = parser.parse_args(argv)
+
+    files = [f.expanduser().resolve() for f in args.files]
+    missing = [str(f) for f in files if not f.is_file()]
+    if missing:
+        parser.error("not a file: " + ", ".join(missing))
+
+    launcher = Launcher(find_app(), files, args.verbose)
+    server = make_server(launcher.handler(), args.port)
+    url = f"http://127.0.0.1:{server.server_address[1]}{launcher.page_path()}"
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+
+    browser = find_app_browser() if args.browser == "app" else None
+    if browser:
+        subprocess.Popen([browser, f"--app={url}"], stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
+                         stderr=subprocess.DEVNULL, start_new_session=True)
+    elif args.browser != "none":
+        webbrowser.open(url)
+    if args.browser == "none" or args.verbose:
+        print(url, flush=True)
+
+    try:
+        if args.keep_running:
+            threading.Event().wait()
+        else:
+            launcher.wait_for_windows(server)
+    except KeyboardInterrupt:
+        server.shutdown()
+
+
+if __name__ == "__main__":
+    main()

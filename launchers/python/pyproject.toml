@@ -1,0 +1,20 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "oxview"
+version = "0.1.0"
+description = "Open oxDNA structures in oxView from the command line"
+requires-python = ">=3.10"
+license = { text = "GPL-3.0" }
+
+[project.scripts]
+oxview = "oxview_launcher.cli:main"
+
+[tool.setuptools]
+packages = ["oxview_launcher"]
+
+# The oxView files, copied in by `python ../bundle_app.py oxview_launcher/app` before building
+[tool.setuptools.package-data]
+oxview_launcher = ["app/**/*"]
