@@ -3,7 +3,7 @@
 
     python launcher/build.py              # bundle, then build the sdist and wheel into launcher/dist/
     python launcher/build.py --bundle-only
-    python launcher/build.py --release    # as CI does before publishing: the version must be new on PyPI
+    python launcher/build.py --release --if-changed   # as the weekly release does
 
 Needs the `build` package (pip install build).
 
@@ -12,12 +12,16 @@ scripts, styles, fonts, icons and window layouts that index.html, the web worker
 stylesheets reference, plus the few files that are loaded from code. TypeScript sources,
 type definitions, examples and documentation images stay out.
 
-Versions are the UTC date of the commit being built (2026.12.17). If that version is already on
-the package index, a counter is added (2026.12.17.1, 2026.12.17.2, ...).
+Versions are the UTC date of the build (2026.12.17). If that version is already on the package
+index, a counter is added (2026.12.17.1, 2026.12.17.2, ...). With --if-changed, the built wheel is
+compared with the latest release, ignoring the version, so that the weekly release can be skipped
+when nothing has changed.
 """
 import argparse
 import datetime
+import io
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -98,29 +102,67 @@ def bundle() -> int:
     return size
 
 
-def commit_date() -> datetime.date:
-    try:
-        stamp = subprocess.run(["git", "log", "-1", "--format=%ct"], cwd=REPO, capture_output=True, text=True,
-                               check=True).stdout.strip()
-        return datetime.datetime.fromtimestamp(int(stamp), datetime.timezone.utc).date()
-    except (OSError, subprocess.CalledProcessError, ValueError):
-        return datetime.datetime.now(datetime.timezone.utc).date()
+def release_date() -> datetime.date:
+    return datetime.datetime.now(datetime.timezone.utc).date()
 
 
-def released_versions(index: str) -> set[str] | None:
+def index_info(index: str) -> dict | None:
+    """The package's JSON from the index: {} if it was never published, None if unreachable."""
     try:
         with urllib.request.urlopen(f"{INDEXES[index]}/pypi/oxview/json", timeout=20) as response:
-            return set(json.load(response)["releases"])
+            return json.load(response)
     except urllib.error.HTTPError as e:
-        if e.code == 404:  # not published yet
-            return set()
-        return None
+        return {} if e.code == 404 else None
     except (OSError, ValueError):
         return None
 
 
+def released_versions(index: str) -> set[str] | None:
+    info = index_info(index)
+    return None if info is None else set(info.get("releases", {}))
+
+
+def wheel_contents(wheel) -> dict[str, bytes]:
+    """A wheel's files, leaving out everything that changes with the version alone."""
+    contents = {}
+    with zipfile.ZipFile(wheel) as z:
+        for name in z.namelist():
+            if name.endswith("/") or name == "oxview/_version.py" or name.endswith(".dist-info/RECORD"):
+                continue
+            data = z.read(name)
+            if ".dist-info/" in name:
+                name = name.split("/", 1)[1]  # the folder name has the version in it
+                if name == "METADATA":
+                    data = re.sub(rb"(?m)^Version: .*\n", b"", data)
+            contents[name] = data
+    return contents
+
+
+def differs_from_latest(wheel: Path, index: str) -> bool:
+    """Whether the wheel holds anything the latest release on the index doesn't."""
+    info = index_info(index)
+    if info is None:
+        sys.exit(f"Can't read the latest release from {INDEXES[index]}")
+    if not info:
+        print(f"Nothing on {INDEXES[index]} yet")
+        return True
+    latest = info["info"]["version"]
+    urls = [u["url"] for u in info.get("urls", []) if u["packagetype"] == "bdist_wheel"]
+    if not urls:
+        sys.exit(f"The latest release on {INDEXES[index]} ({latest}) has no wheel to compare with")
+    with urllib.request.urlopen(urls[0], timeout=60) as response:
+        released = wheel_contents(io.BytesIO(response.read()))
+    built = wheel_contents(wheel)
+    changed = sorted(n for n in released.keys() | built.keys() if released.get(n) != built.get(n))
+    if changed:
+        print(f"{len(changed)} files differ from {latest}, e.g. {changed[:5]}")
+    else:
+        print(f"Same as the latest release, {latest}")
+    return bool(changed)
+
+
 def choose_version(release: bool, index: str) -> str:
-    date = commit_date()
+    date = release_date()
     base = f"{date.year}.{date.month}.{date.day}"
     released = released_versions(index)
     if released is None:
@@ -170,7 +212,10 @@ def main():
     parser.add_argument("--release", action="store_true",
                         help="fail unless the package index can be reached to pick a new version")
     parser.add_argument("--index", choices=sorted(INDEXES), default="pypi", help="index to pick a new version for")
-    parser.add_argument("--version", help="use this version instead of the commit date")
+    parser.add_argument("--version", help="use this version instead of today's date")
+    parser.add_argument("--if-changed", action="store_true",
+                        help="report whether the package differs from the latest release on the index "
+                             "(as changed=true/false in $GITHUB_OUTPUT when run by GitHub Actions)")
     args = parser.parse_args()
 
     size = bundle()
@@ -189,6 +234,12 @@ def main():
         shutil.rmtree(leftover, ignore_errors=True)
     print(f"Built oxview {version}:")
     check(sorted(OUT.iterdir()), version)
+
+    if args.if_changed:
+        changed = differs_from_latest(next(OUT.glob("*.whl")), args.index)
+        if os.environ.get("GITHUB_OUTPUT"):
+            with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
+                output.write(f"changed={str(changed).lower()}\n")
 
 
 if __name__ == "__main__":
