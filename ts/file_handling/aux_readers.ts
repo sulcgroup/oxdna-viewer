@@ -27,7 +27,7 @@ function enforceMaxUnchunkedFileSize(file: Blob, contextLabel: string): boolean 
 ///////////////////////////////////////////////////////////////////////////////////////////////////
 
 // Reads plaintext or OXD zstd-compressed trajectories, detected by the file header
-async function readTraj(trajFile:File, system:System):Promise<unknown> {
+async function readTraj(trajFile: ByteSource, system:System):Promise<unknown> {
     const oxdHeader = await readOxdHeader(trajFile);
     if (oxdHeader && oxdHeader.version !== OXD_SUPPORTED_VERSION) {
         notify(`${trajFile.name} uses compressed trajectory header version ${oxdHeader.version}, but only version ${OXD_SUPPORTED_VERSION} is supported`, "alert");
@@ -45,7 +45,7 @@ function readJson(jsonFile:File, system:System){
     return parseFileWith(jsonFile, parseJson, [system])
 }
 
-function readStressBinary(binFile: File, system: System) {
+function readStressBinary(binFile: ByteSource, system: System) {
     return initStressBinary(binFile, system);
 }
 
@@ -58,18 +58,13 @@ function readStressBinary(binFile: File, system: System) {
 //   float32 globalMin
 //   float32 globalMax
 //   float32 data[nFrames * nParticles]  (frame-major)
-function initStressBinary(binFile: File, system: System): Promise<{ nFrames: number, nParticles: number, gmin: number, gmax: number }> {
+function initStressBinary(binFile: ByteSource, system: System): Promise<{ nFrames: number, nParticles: number, gmin: number, gmax: number }> {
     const KEY = "overlay"; // generic key (do not depend on file naming)
-    const label = (binFile && (binFile as any).name) ? (binFile as any).name.replace(/\.[^/.]+$/, "") : "Overlay";
+    const label = binFile.name ? binFile.name.replace(/\.[^/.]+$/, "") : "Overlay";
     const headerBytes = 16;
 
     function readSlice(start: number, end: number): Promise<ArrayBuffer> {
-        return new Promise((resolve, reject) => {
-            const r = new FileReader();
-            r.onerror = () => reject(r.error);
-            r.onload = () => resolve(r.result as ArrayBuffer);
-            r.readAsArrayBuffer(binFile.slice(start, end));
-        });
+        return readRange(binFile, start, end);
     }
 
     return readSlice(0, headerBytes).then((buf: ArrayBuffer) => {

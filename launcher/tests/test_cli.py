@@ -120,6 +120,34 @@ def test_serves_the_page_and_the_named_files(server, structure):
         assert body == original.read_bytes()
 
 
+def test_serves_byte_ranges(server, structure):
+    """oxView reads trajectories a piece at a time with Range requests."""
+    process, url = server
+    port = urllib.parse.urlsplit(url).port
+    path = file_paths(url)[1]
+    data = structure[1].read_bytes()
+    size = len(data)
+
+    def get_range(range_header):
+        connection = http.client.HTTPConnection("127.0.0.1", port, timeout=10)
+        connection.request("GET", path, headers={"Range": range_header} if range_header else {})
+        response = connection.getresponse()
+        result = response.status, response.getheader("Content-Range"), response.read()
+        assert response.getheader("Accept-Ranges") == (None if response.status == 416 else "bytes")
+        connection.close()
+        return result
+
+    assert get_range(None) == (200, None, data)
+    assert get_range("bytes=10-19") == (206, f"bytes 10-19/{size}", data[10:20])
+    assert get_range("bytes=0-0") == (206, f"bytes 0-0/{size}", data[:1])
+    assert get_range(f"bytes=2500-{size + 100}") == (206, f"bytes 2500-{size - 1}/{size}", data[2500:])
+    assert get_range("bytes=2550-") == (206, f"bytes 2550-{size - 1}/{size}", data[2550:])
+    assert get_range("bytes=-5") == (206, f"bytes {size - 5}-{size - 1}/{size}", data[-5:])
+    assert get_range(f"bytes={size}-") == (416, f"bytes */{size}", b"")
+    # several ranges at once are not supported: the whole file
+    assert get_range("bytes=0-1, 5-6") == (200, None, data)
+
+
 def test_everything_the_page_loads_is_served(server):
     process, url = server
     port = urllib.parse.urlsplit(url).port

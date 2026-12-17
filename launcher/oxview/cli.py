@@ -161,14 +161,35 @@ class Launcher:
                 if name != path.name:
                     return self.send_error(HTTPStatus.NOT_FOUND)
                 try:
-                    with open(path, "rb") as f:
-                        self.send_response(HTTPStatus.OK)
-                        self.send_header("Content-Type", "application/octet-stream")
-                        self.send_header("Content-Length", str(os.fstat(f.fileno()).st_size))
-                        self.end_headers()
-                        shutil.copyfileobj(f, self.wfile)
+                    f = open(path, "rb")
                 except OSError:
-                    self.send_error(HTTPStatus.NOT_FOUND)
+                    return self.send_error(HTTPStatus.NOT_FOUND)
+                with f:
+                    size = os.fstat(f.fileno()).st_size
+                    # oxView reads large trajectories a piece at a time with Range requests
+                    byte_range = parse_range(self.headers.get("Range"), size)
+                    if byte_range == "unsatisfiable":
+                        self.send_response(HTTPStatus.REQUESTED_RANGE_NOT_SATISFIABLE)
+                        self.send_header("Content-Range", f"bytes */{size}")
+                        self.send_header("Content-Length", "0")
+                        self.end_headers()
+                        return
+                    start, end = byte_range or (0, size)
+                    self.send_response(HTTPStatus.PARTIAL_CONTENT if byte_range else HTTPStatus.OK)
+                    self.send_header("Content-Type", "application/octet-stream")
+                    self.send_header("Accept-Ranges", "bytes")
+                    self.send_header("Content-Length", str(end - start))
+                    if byte_range:
+                        self.send_header("Content-Range", f"bytes {start}-{end - 1}/{size}")
+                    self.end_headers()
+                    f.seek(start)
+                    remaining = end - start
+                    while remaining:
+                        chunk = f.read(min(remaining, 1 << 20))
+                        if not chunk:
+                            break
+                        self.wfile.write(chunk)
+                        remaining -= len(chunk)
 
             def heartbeat(self):
                 # A server-sent event stream held open by each oxView window. Writing to it
@@ -207,6 +228,23 @@ class Launcher:
                 elif time.monotonic() - self.last_seen > CLOSE_GRACE:
                     break
         server.shutdown()
+
+
+def parse_range(header: str | None, size: int):
+    """The (start, end) byte span a single-range `Range: bytes=...` header asks for, with end
+    exclusive; None to send the whole file (no header, or one this server doesn't handle, such
+    as several ranges); "unsatisfiable" if the range lies outside the file."""
+    m = re.fullmatch(r"\s*bytes\s*=\s*(\d*)\s*-\s*(\d*)\s*", header or "")
+    if not m or m[1] == m[2] == "":
+        return None
+    if m[1] == "":  # the last n bytes
+        n = int(m[2])
+        return (max(size - n, 0), size) if n and size else "unsatisfiable"
+    start = int(m[1])
+    end = min(int(m[2]) + 1, size) if m[2] else size
+    if start >= size or end <= start:
+        return "unsatisfiable"
+    return start, end
 
 
 class Server(ThreadingHTTPServer):
