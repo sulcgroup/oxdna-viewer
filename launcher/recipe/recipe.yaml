@@ -1,13 +1,11 @@
-# conda-forge recipe for oxview, to submit to https://github.com/conda-forge/staged-recipes as
-# recipes/oxview/recipe.yaml once the first version is on PyPI. Set version and sha256 to that
-# release (sha256 from the sdist's page on pypi.org). After that, conda-forge's bot opens a pull
-# request on the oxview-feedstock for every new PyPI release.
-schema_version: 1
+# The conda-forge recipe for oxview, as submitted to https://github.com/conda-forge/staged-recipes
+# (recipes/oxview/recipe.yaml). Once that is merged, the copy in conda-forge/oxview-feedstock is the
+# one that counts: conda-forge's bot updates it there for every new PyPI release, and this file is
+# kept only for reference. python_min comes from conda-forge's global pinning.
 
 context:
   name: oxview
-  version: "2026.12.18"
-  python_min: "3.10"
+  version: "2026.12.18.1"
 
 package:
   name: ${{ name }}
@@ -15,7 +13,7 @@ package:
 
 source:
   url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
-  sha256: 975eafee0457fabfae541d01018582bcb4cb884408b65f7cbcb62deba76a85c7
+  sha256: 71795d21ff4a22a14678708f0e496b8bbd7ea583dd4465e3cc60329ee5b9ebc4
 
 build:
   number: 0
@@ -38,7 +36,9 @@ tests:
       imports:
         - oxview
       pip_check: true
-      python_version: ${{ python_min }}.*
+      python_version:
+        - ${{ python_min }}.*
+        - "*"
   - requirements:
       run:
         - python ${{ python_min }}.*
@@ -53,8 +53,7 @@ about:
   repository: https://github.com/sulcgroup/oxdna-viewer
   summary: Open oxDNA structures in oxView, the browser-based viewer and editor, from the command line
   description: |
-    oxview serves a bundled copy of oxView, the browser-based viewer and editor for oxDNA
-    simulations, and opens the named structure files in the default browser.
+    oxview serves a bundled copy of oxView, the browser-based viewer and editor for oxDNA simulations, and opens the named structure files in the default browser.
   license: GPL-3.0-or-later
   license_file:
     - LICENSE
