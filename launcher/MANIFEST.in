@@ -1,5 +1,0 @@
-# The sdist carries the bundled oxView so that conda-forge can build from it
-recursive-include oxview/app *
-include LICENSE NOTICE
-prune tests
-prune recipe

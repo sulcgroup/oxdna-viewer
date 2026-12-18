@@ -6,7 +6,7 @@
 
 // An object which connects a file to the function which can parse its contents
 class File2reader {
-    file: ByteSource;
+    file: File;
     type: string;
     reader: Function;
 
@@ -43,8 +43,8 @@ function parseFileWith(file: File, parser: Function, args: unknown[] = []): Prom
     return result;
 }
 
-async function isVTJEncoded(file: ByteSource): Promise<boolean> {
-    const buf = await readRange(file, 0, 4);
+async function isVTJEncoded(file: File): Promise<boolean> {
+    const buf = await file.slice(0, 4).arrayBuffer();
     if (buf.byteLength < 4) return false;
 
     const bytes = new Uint8Array(buf);
@@ -53,7 +53,7 @@ async function isVTJEncoded(file: ByteSource): Promise<boolean> {
     return magic === "VTJ1";
 }
 
-function notifyVTJEncoded(file: ByteSource): void {
+function notifyVTJEncoded(file: File): void {
     console.log(`(VTJ encoded) ${file.name}`);
 
     if (typeof notify === "function") {
@@ -63,7 +63,7 @@ function notifyVTJEncoded(file: ByteSource): void {
 
 // organizes files into files that create a new system, auxiliary files, and script files.
 // Then fires the reads sequentially
-async function handleFiles(files: ArrayLike<ByteSource>) {
+async function handleFiles(files: File[]) {
     renderer.domElement.style.cursor = "wait";
     const systemFiles: File2reader[] = [];
     const systemHelpers: Object = {};
@@ -76,10 +76,8 @@ async function handleFiles(files: ArrayLike<ByteSource>) {
         const ext = fileName.split(".").pop();
 
         // These file types lead to creation of a new system(s)
-        // Only trajectories are left on a server (see fetchFile), so a topology is always a File
-        const file = files[i];
-        if      (ext === "top" && file instanceof File) {
-            const topologyParser = await identifyTopologyParser(file);
+        if      (ext === "top") {
+            const topologyParser = await identifyTopologyParser(files[i]);
             // An unreadable topology was already reported to the user; the other files depend on it, so stop here
             if (topologyParser === undefined) {
                 renderer.domElement.style.cursor = "auto";
@@ -168,7 +166,7 @@ async function handleFiles(files: ArrayLike<ByteSource>) {
     function executeScript() {
         let readList: Promise<unknown>[] = scriptFiles.map((scriptFile) =>
             new Promise(function (resolve, reject) {
-                if (scriptFile.file instanceof File) readScriptFile(scriptFile.file);
+                readScriptFile(scriptFile.file);
             })
         );
         return Promise.all(readList);

@@ -18,7 +18,7 @@ onmessage = function (e) {
 function indexPlaintext(file) {
     const chunker = new FileChunker(file, INDEX_CHUNK_SIZE);
     const index = () => {
-        chunker.getNextChunk().then(value => {
+        chunker.getNextChunk().arrayBuffer().then(value => {
             let buff = new Uint8Array(value);
             let val = 116; // t
             let i = -1;
@@ -67,7 +67,7 @@ async function indexCompressed(file) {
         if (pos >= bufStart && pos + n <= bufStart + buf.length)
             return;
         bufStart = pos;
-        buf = new Uint8Array(await chunker.getChunkAtPos(pos, Math.max(INDEX_CHUNK_SIZE, n)));
+        buf = new Uint8Array(await chunker.getChunkAtPos(pos, Math.max(INDEX_CHUNK_SIZE, n)).arrayBuffer());
         if (buf.length < n)
             throw new Error(`unexpected end of file at byte ${pos}, the trajectory may be truncated`);
     };

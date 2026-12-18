@@ -15,10 +15,10 @@ canvas.addEventListener("keydown", event =>{
                     
         // Mapping the next and prev to the arrow keys
         case 'arrowright': 
-            if (!systems[systems.length - 1].reader.lookupReader.busy()) systems[systems.length - 1].reader.nextConfig(); 
+            if (systems[systems.length - 1].reader.lookupReader.readyState != 1) systems[systems.length - 1].reader.nextConfig(); 
             break;
         case 'arrowleft':
-            if (!systems[systems.length - 1].reader.lookupReader.busy()) systems[systems.length - 1].reader.previousConfig(); 
+            if (systems[systems.length - 1].reader.lookupReader.readyState != 1) systems[systems.length - 1].reader.previousConfig(); 
             break;
 
         // Copy, cut, paste and delete. Holding shift pastes with preserved location

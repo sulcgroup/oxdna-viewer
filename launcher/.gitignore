@@ -1,9 +1,0 @@
-# Written by build.py
-oxview/app/
-oxview/_version.py
-/LICENSE
-/dist/
-build/
-*.egg-info/
-__pycache__/
-.pytest_cache/

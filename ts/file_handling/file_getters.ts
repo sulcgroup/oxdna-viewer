@@ -13,59 +13,24 @@ function handleDrop (event) {
 }
 
 // Files can also be retrieved from a URL path
-async function readFilesFromURLPath(paths: string[]) {
-    let files: (File | RemoteFile)[];
-    try {
-        files = await Promise.all(paths.map(fetchFile));
-    } catch (e) {
-        notify(e.message, "alert");
-        return;
-    }
-    handleFiles(files);
-}
-
-// Trajectories and binary overlays are read a piece at a time (see FileChunker)
-const RANGE_READ_EXTENSIONS = ["dat", "conf", "oxdna", "bin", "zst"];
-
-// A file named by a URL. A trajectory is left on the server and read in pieces if the server
-// answers Range requests, so a large one shows its first configuration straight away and is
-// never held in memory whole; everything else is downloaded.
-async function fetchFile(path: string): Promise<File | RemoteFile> {
-    const url = new URL(path, window.location.href).href; // absolute, for the indexing worker
-    const name = fileNameFromURL(url);
-    if (RANGE_READ_EXTENSIONS.includes(name.split(".").pop().toLowerCase())) {
-        const remote = await rangeReadableFile(url, name);
-        if (remote) return remote;
-    }
-    const response = await fetch(url);
-    if (!response.ok) throw new Error(`Could not load ${name} (HTTP ${response.status})`);
-    return new File([await response.blob()], name);
-}
-
-function fileNameFromURL(url: string): string {
-    const name = new URL(url).pathname.split("/").pop();
-    try {
-        return decodeURIComponent(name);
-    } catch {
-        return name;
-    }
-}
-
-// Asks for the first byte only. A server that answers Range requests sends just that byte with
-// the file's size; one that doesn't sends the whole file, which is dropped unread.
-async function rangeReadableFile(url: string, name: string): Promise<RemoteFile | null> {
-    try {
-        const response = await fetch(url, { headers: { Range: "bytes=0-0" } });
-        const total = /\/(\d+)$/.exec(response.headers.get("Content-Range") ?? "");
-        if (response.status !== 206 || !total) {
-            response.body?.cancel();
-            return null;
+function readFilesFromURLPath(paths: string[]) {
+    const promises = paths.map(p => new Promise (resolve => {
+        let req = new XMLHttpRequest();
+        req.open("GET", p);
+        req.responseType = "blob";
+        req.onload = () => {
+            let f = req.response;
+            f.name = p.split('/')
+            f.name = f.name[f.name.length -1]
+            f.type = ''
+            resolve(f);
         }
-        await response.arrayBuffer();
-        return { name, size: Number(total[1]), type: "", url };
-    } catch {
-        return null; // e.g. a cross-origin server that refuses the Range header
-    }
+        req.send();
+    }));
+
+    Promise.all(promises).then((files:File[]) => {
+        handleFiles(files)
+    })
 }
 
 // And from the URL of oxView itself (can be used to read local files if you host oxView yourself)
