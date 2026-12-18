@@ -350,13 +350,30 @@ def test_input_files_that_name_the_same_files_are_not_ambiguous(tmp_path):
     assert opened(tmp_path) == ["structure.top", "last_conf.dat"]
 
 
-def test_input_files_that_name_different_files_are_ambiguous(tmp_path):
+def test_of_input_files_that_name_different_files_the_newest_last_configuration_wins(tmp_path):
+    # relaxation then production in one folder
+    write_folder(tmp_path, {"input_relax_MC": input_file(lastconf="last_MC.dat"),
+                            "input_relax_MD": input_file(lastconf="last_MD.dat"),
+                            "input_run": input_file(lastconf="last_conf.dat"), "structure.top": "2 1\n",
+                            "last_MC.dat@1000": CONF, "last_MD.dat@2000": CONF})
+    assert opened(tmp_path) == ["structure.top", "last_MD.dat"]  # production hasn't written its own yet
+    write_folder(tmp_path, {"last_conf.dat@3000": CONF})
+    assert opened(tmp_path) == ["structure.top", "last_conf.dat"]
+
+
+def test_input_files_that_name_different_files_and_have_written_nothing_are_ambiguous(tmp_path):
     write_folder(tmp_path, {"input_relax": input_file(lastconf="relaxed.dat"), "input_run": input_file(),
-                            "structure.top": "2 1\n", "relaxed.dat": CONF, "last_conf.dat": CONF})
+                            "structure.top": "2 1\n", "start.dat": CONF})
     message = ambiguous(tmp_path)
-    assert "found 2 oxDNA input files" in message
+    assert "found 2 oxDNA input files, none of whose last configurations exist yet" in message
     assert "oxview structure.top relaxed.dat    # input_relax" in message
     assert "oxview structure.top last_conf.dat    # input_run" in message
+
+
+def test_input_files_with_different_topologies_sharing_the_newest_last_configuration_are_ambiguous(tmp_path):
+    write_folder(tmp_path, {"input_a": input_file(top="a.top"), "input_b": input_file(top="b.top"),
+                            "a.top": "2 1\n", "b.top": "2 1\n", "last_conf.dat": CONF})
+    assert "is named by inputs with different topologies (a.top, b.top)" in ambiguous(tmp_path)
 
 
 def test_input_file_naming_missing_files(tmp_path):

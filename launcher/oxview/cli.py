@@ -104,6 +104,7 @@ def files_in_folder(folder: Path) -> tuple[list[Path], str]:
     """The files to open when none are named, and a note saying where they came from.
     1. One oxDNA input file (or several that name the same files): its topology and last
        configuration (lastconf_file, or conf_file if the simulation hasn't written that yet).
+       Of several naming different files, the one whose lastconf_file was written most recently.
     2. No input file and one topology (.top): it and the most recently changed configuration.
     Anything else is ambiguous, and raises FolderError."""
     candidates = sorted((p for p in folder.iterdir() if is_candidate(p)), key=lambda p: p.name)
@@ -114,9 +115,25 @@ def files_in_folder(folder: Path) -> tuple[list[Path], str]:
         key = (settings["topology"], settings.get("lastconf_file", settings.get("conf_file")))
         by_files.setdefault(key, []).append(p)
     if len(by_files) > 1:
+        # Several runs in one folder, such as relaxation then production: the one whose last
+        # configuration was written most recently
+        written = [(p, settings, (folder / settings["lastconf_file"]).stat().st_mtime)
+                   for p, settings in inputs
+                   if "lastconf_file" in settings and (folder / settings["lastconf_file"]).is_file()]
         commands = "\n".join(f"  oxview {top} {conf}    # {', '.join(p.name for p in paths)}"
                               for (top, conf), paths in by_files.items())
-        raise FolderError(f"found {len(inputs)} oxDNA input files; name the files to open, for example\n{commands}")
+        if not written:
+            raise FolderError(f"found {len(inputs)} oxDNA input files, none of whose last configurations "
+                              f"exist yet; name the files to open, for example\n{commands}")
+        newest = max(written, key=lambda w: w[2])
+        last = newest[1]["lastconf_file"]
+        topologies = {settings["topology"] for _, settings, _ in written if settings["lastconf_file"] == last}
+        if len(topologies) > 1:
+            raise FolderError(f"found {len(inputs)} oxDNA input files; the newest last configuration, {last}, "
+                              f"is named by inputs with different topologies ({', '.join(sorted(topologies))}); "
+                              f"name the files to open, for example\n{commands}")
+        files, _ = files_from_input(folder, newest[0], newest[1])
+        return files, f"from {newest[0].name}, the newest last configuration of {len(inputs)} input files"
     if inputs:
         return files_from_input(folder, *inputs[0])
 

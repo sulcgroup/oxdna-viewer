@@ -38,10 +38,12 @@ oxview
 - If the folder has one oxDNA input file, `oxview` opens the `topology` and `lastconf_file` it names
   (or its `conf_file`, if the simulation hasn't written the last configuration yet). Input files are
   recognised by their contents, so any name works; editor backups such as `input~` are ignored.
-  Several input files that name the same two files count as one.
+  With several input files, such as relaxation and production runs in one folder, it opens the one
+  whose `lastconf_file` was written most recently.
 - If there is no input file but exactly one topology (`.top`), it opens that and the most recently
   changed configuration or trajectory.
-- Otherwise it stops and asks you to name the files, suggesting a command for each input file.
+- Otherwise (no input file has written its last configuration yet, or there is no input file and
+  several topologies) it stops and asks you to name the files, suggesting a command for each input file.
 
 | Option | |
 | --- | --- |
