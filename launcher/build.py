@@ -13,9 +13,9 @@ stylesheets reference, plus the few files that are loaded from code. TypeScript 
 type definitions, examples and documentation images stay out.
 
 Versions are the UTC date of the build (2026.12.17). If that version is already on the package
-index, a counter is added (2026.12.17.1, 2026.12.17.2, ...). With --if-changed, the built wheel is
-compared with the latest release, ignoring the version, so that the weekly release can be skipped
-when nothing has changed.
+index, a counter is added (2026.12.17.1, 2026.12.17.2, ...). With --if-changed, the built wheel and
+sdist are compared with the latest release, ignoring the version, so that the weekly release
+can be skipped when nothing has changed.
 """
 import argparse
 import datetime
@@ -122,6 +122,9 @@ def released_versions(index: str) -> set[str] | None:
     return None if info is None else set(info.get("releases", {}))
 
 
+VERSION_LINE = re.compile(rb"(?m)^Version: .*\n")
+
+
 def wheel_contents(wheel) -> dict[str, bytes]:
     """A wheel's files, leaving out everything that changes with the version alone."""
     contents = {}
@@ -133,13 +136,33 @@ def wheel_contents(wheel) -> dict[str, bytes]:
             if ".dist-info/" in name:
                 name = name.split("/", 1)[1]  # the folder name has the version in it
                 if name == "METADATA":
-                    data = re.sub(rb"(?m)^Version: .*\n", b"", data)
+                    data = VERSION_LINE.sub(b"", data)
             contents[name] = data
     return contents
 
 
-def differs_from_latest(wheel: Path, index: str) -> bool:
-    """Whether the wheel holds anything the latest release on the index doesn't."""
+def sdist_contents(sdist) -> dict[str, bytes]:
+    """An sdist's files, leaving out everything that changes with the version alone."""
+    contents = {}
+    with tarfile.open(sdist) if isinstance(sdist, Path) else tarfile.open(fileobj=sdist) as t:
+        for member in t.getmembers():
+            if not member.isfile():
+                continue
+            name = member.name.split("/", 1)[1]  # the top folder's name has the version in it
+            if name == "oxview/_version.py":
+                continue
+            data = t.extractfile(member).read()
+            if name.endswith("PKG-INFO"):  # both PKG-INFO and oxview.egg-info/PKG-INFO
+                data = VERSION_LINE.sub(b"", data)
+            contents[name] = data
+    return contents
+
+
+def differs_from_latest(wheel: Path, sdist: Path, index: str) -> bool:
+    """Whether the wheel or the sdist holds anything the latest release on the index doesn't.
+
+    The sdist is compared too because it carries the build configuration (pyproject.toml,
+    setup.py), which conda-forge builds from even when it doesn't change the wheel."""
     info = index_info(index)
     if info is None:
         sys.exit(f"Can't read the latest release from {INDEXES[index]}")
@@ -147,13 +170,15 @@ def differs_from_latest(wheel: Path, index: str) -> bool:
         print(f"Nothing on {INDEXES[index]} yet")
         return True
     latest = info["info"]["version"]
-    urls = [u["url"] for u in info.get("urls", []) if u["packagetype"] == "bdist_wheel"]
-    if not urls:
-        sys.exit(f"The latest release on {INDEXES[index]} ({latest}) has no wheel to compare with")
-    with urllib.request.urlopen(urls[0], timeout=60) as response:
-        released = wheel_contents(io.BytesIO(response.read()))
-    built = wheel_contents(wheel)
-    changed = sorted(n for n in released.keys() | built.keys() if released.get(n) != built.get(n))
+    changed = []
+    for packagetype, built, contents in [("bdist_wheel", wheel, wheel_contents), ("sdist", sdist, sdist_contents)]:
+        urls = [u["url"] for u in info.get("urls", []) if u["packagetype"] == packagetype]
+        if not urls:
+            sys.exit(f"The latest release on {INDEXES[index]} ({latest}) has no {packagetype} to compare with")
+        with urllib.request.urlopen(urls[0], timeout=60) as response:
+            released = contents(io.BytesIO(response.read()))
+        ours = contents(built)
+        changed += [f"{built.name}: {n}" for n in sorted(released.keys() | ours.keys()) if released.get(n) != ours.get(n)]
     if changed:
         print(f"{len(changed)} files differ from {latest}, e.g. {changed[:5]}")
     else:
@@ -236,7 +261,7 @@ def main():
     check(sorted(OUT.iterdir()), version)
 
     if args.if_changed:
-        changed = differs_from_latest(next(OUT.glob("*.whl")), args.index)
+        changed = differs_from_latest(next(OUT.glob("*.whl")), next(OUT.glob("*.tar.gz")), args.index)
         if os.environ.get("GITHUB_OUTPUT"):
             with open(os.environ["GITHUB_OUTPUT"], "a", encoding="utf-8") as output:
                 output.write(f"changed={str(changed).lower()}\n")
