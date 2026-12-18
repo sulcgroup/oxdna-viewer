@@ -1,0 +1,76 @@
+oxview bundles oxView (GPL-3.0-or-later, see LICENSE) together with the third-party libraries
+below, found under oxview/app/. Each is used under the licence given here; the texts of those
+licences follow the list.
+
+three.js r108 - MIT
+  Copyright (c) 2010-2019 three.js authors - https://github.com/mrdoob/three.js
+  ts/lib/three.js, and from its examples ts/lib/Lut.js, ts/lib/VRButton.js, ts/geometries/*,
+  and ts/controls/* (TrackballControls.js and TransformControls.js modified for oxView)
+
+Metro UI 4.5.1 - MIT
+  Copyright (c) 2012-2022 Sergey Pimenov - https://github.com/olton/Metro-UI-CSS
+  ts/lib/metro.min.js, css/metro*.css, mif/* (icon font)
+
+Chart.js 2.9.4 - MIT
+  Copyright (c) 2020 Chart.js Contributors - https://github.com/chartjs/Chart.js
+  ts/lib/chart.min.js
+
+chartjs-plugin-annotation - MIT
+  Copyright (c) 2016 Evert Timberg - https://github.com/chartjs/chartjs-plugin-annotation
+  ts/lib/chartjs-plugin-annotation.min.js
+
+JSZip 3.10.1 - dual licensed MIT or GPL-3.0; used here under MIT
+  Copyright (c) the JSZip authors (Stuart Knightley, David Duponchel, Franz Buchinger,
+  Antonio Afonso) - https://github.com/Stuk/jszip
+  Includes pako - MIT, Copyright (c) Vitaly Puzrin and Andrei Tuputcyn - https://github.com/nodeca/pako
+  ts/lib/jszip.min.js
+
+fzstd 0.1.1 - MIT
+  Copyright (c) 2020 Arjun Barrett - https://github.com/101arrowz/fzstd
+  ts/lib/fzstd.js
+
+justcontext.js - MIT
+  Copyright (c) the justcontext.js authors - https://github.com/turbo/justcontext.js
+  ts/lib/justcontext.js
+
+tacoxdna.js - GPL-3.0
+  Copyright (c) the tacoxdna.js authors - https://github.com/Akodiat/tacoxdna.js
+  ts/lib/tacoxdna.js (its text is the GPL in LICENSE)
+
+CCapture.js - MIT
+  Copyright (c) Jaume Sanchez Elias - https://github.com/spite/ccapture.js
+  ts/lib/CCapture.all.min.js, which also contains:
+    download.js - MIT, Copyright (c) dandavis - https://github.com/rndme/download
+    tar.js - MIT, Copyright (c) T. Jameson Little - https://github.com/beatgammit/tar-js
+    WebM Writer - WTFPL v2, Nicholas Sherlock - https://github.com/thenickdude/webm-writer-js
+  and ts/lib/gif.worker.js:
+    gif.js 0.2.0 - MIT, Copyright (c) Johan Nordberg - https://github.com/jnordberg/gif.js
+
+
+MIT License
+-----------
+Permission is hereby granted, free of charge, to any person obtaining a copy of this software
+and associated documentation files (the "Software"), to deal in the Software without
+restriction, including without limitation the rights to use, copy, modify, merge, publish,
+distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the
+Software is furnished to do so, subject to the following conditions:
+
+The above copyright notice and this permission notice shall be included in all copies or
+substantial portions of the Software.
+
+THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED, INCLUDING
+BUT NOT LIMITED TO THE WARRANTIES OF MERCHANTABILITY, FITNESS FOR A PARTICULAR PURPOSE AND
+NONINFRINGEMENT. IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE FOR ANY CLAIM,
+DAMAGES OR OTHER LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
+OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE SOFTWARE.
+
+
+DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE, Version 2, December 2004
+--------------------------------------------------------------------
+Everyone is permitted to copy and distribute verbatim or modified copies of this license
+document, and changing it is allowed as long as the name is changed.
+
+DO WHAT THE FUCK YOU WANT TO PUBLIC LICENSE
+TERMS AND CONDITIONS FOR COPYING, DISTRIBUTION AND MODIFICATION
+
+0. You just DO WHAT THE FUCK YOU WANT TO.

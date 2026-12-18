@@ -35,3 +35,12 @@ unfixed Python tacoxDNA (`cadnano_oxDNA.py ... sq -o`), whose oxView writer swap
 3' and 5' neighbours. Every strand loads with reversed polarity. Expected: a
 warning that the strand directions look reversed. Before the fix, the structure
 loaded silently and forces exported from it did not match tacoxDNA's own `.top`.
+
+## Trajectory read from a URL
+
+`DNA_duplex_trajectory.dat` is `DNA_duplex_newtop.dat` (load it with
+`DNA_duplex_newtop.top`) as a 5-frame trajectory: frame *i* has `t = i * 1000` and
+the duplex moved 0.5 along x per frame. `test/launcher.spec.js` and
+`test/url_loading.spec.js` load it through `?file=` URLs.
+`DNA_duplex_trajectory.zst` is the same trajectory as an oxDNA compressed trajectory
+(`OXD` header, then one zstd frame per configuration).

@@ -9,7 +9,7 @@ let count = 0;
 let firstRead = 0;
 
 onmessage = function(e) {
-    const { file, compressed }: { file: File, compressed: boolean } = e.data;
+    const { file, compressed }: { file: ByteSource, compressed: boolean } = e.data;
     if (compressed) {
         indexCompressed(file).catch(err => postMessage({ error: err.message }, undefined));
     } else {
@@ -18,10 +18,10 @@ onmessage = function(e) {
 }
 
 // Index a plaintext trajectory by the positions of the 't' starting each configuration header
-function indexPlaintext(file: File) {
+function indexPlaintext(file: ByteSource) {
     const chunker = new FileChunker(file, INDEX_CHUNK_SIZE);
     const index = () =>{
-        chunker.getNextChunk().arrayBuffer().then(value =>{
+        chunker.getNextChunk().then(value =>{
             let buff = new Uint8Array(value);
             let val = 116; // t
             let i = -1;
@@ -60,7 +60,7 @@ function indexPlaintext(file: File) {
 // Index an OXD zstd-compressed trajectory by walking zstd frame and block headers.
 // Each index entry is [frame offset, frame size, conf number]. Only header bytes are parsed;
 // the file is read in INDEX_CHUNK_SIZE windows so memory use is bounded regardless of file size.
-async function indexCompressed(file: File) {
+async function indexCompressed(file: ByteSource) {
     const chunker = new FileChunker(file, INDEX_CHUNK_SIZE);
     const ZSTD_FRAME_MAGIC = 0xFD2FB528;
     const ZSTD_MAX_FRAME_HEADER = 18; // magic(4) + descriptor(1) + window(1) + dict id(4) + content size(8)
@@ -71,7 +71,7 @@ async function indexCompressed(file: File) {
     const ensure = async (pos: number, n: number) => {
         if (pos >= bufStart && pos + n <= bufStart + buf.length) return;
         bufStart = pos;
-        buf = new Uint8Array(await chunker.getChunkAtPos(pos, Math.max(INDEX_CHUNK_SIZE, n)).arrayBuffer());
+        buf = new Uint8Array(await chunker.getChunkAtPos(pos, Math.max(INDEX_CHUNK_SIZE, n)));
         if (buf.length < n) throw new Error(`unexpected end of file at byte ${pos}, the trajectory may be truncated`);
     };
     const byteAt = (pos: number) => buf[pos - bufStart];
