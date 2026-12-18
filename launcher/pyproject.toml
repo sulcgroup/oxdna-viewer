@@ -30,8 +30,11 @@ Issues = "https://github.com/sulcgroup/oxdna-viewer/issues"
 [project.scripts]
 oxview = "oxview.cli:main"
 
-[tool.setuptools]
-packages = ["oxview"]
+# oxview and the folders of the bundled app under it. Listing the folders as (namespace)
+# packages, rather than only "oxview", keeps setuptools from warning about each of them.
+[tool.setuptools.packages.find]
+include = ["oxview", "oxview.*"]
+namespaces = true
 
 [tool.setuptools.package-data]
 oxview = ["app/**/*"]
