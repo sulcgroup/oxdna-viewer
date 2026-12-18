@@ -6,7 +6,7 @@ schema_version: 1
 
 context:
   name: oxview
-  version: "2026.12.17"
+  version: "2026.12.18"
   python_min: "3.10"
 
 package:
@@ -15,7 +15,7 @@ package:
 
 source:
   url: https://pypi.org/packages/source/${{ name[0] }}/${{ name }}/${{ name }}-${{ version }}.tar.gz
-  sha256: 0000000000000000000000000000000000000000000000000000000000000000
+  sha256: 975eafee0457fabfae541d01018582bcb4cb884408b65f7cbcb62deba76a85c7
 
 build:
   number: 0
