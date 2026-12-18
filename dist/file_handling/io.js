@@ -5,9 +5,27 @@
 // Each zstd frame is independently decompressable and holds exactly one plaintext configuration.
 const OXD_HEADER_SIZE = 8;
 const OXD_SUPPORTED_VERSION = 0x01;
+// Bytes [start, end) of a file, clamped to its size like Blob.slice. An ArrayBuffer rather than a
+// Blob: Chrome caps the memory held by Blobs, and a trajectory's chunks could fill it before they
+// are garbage collected.
+async function readRange(file, start, end) {
+    if (file instanceof Blob)
+        return file.slice(start, end).arrayBuffer();
+    end = Math.min(end, file.size);
+    if (end <= start)
+        return new ArrayBuffer(0);
+    const response = await fetch(file.url, { headers: { Range: `bytes=${start}-${end - 1}` } });
+    // A range covering the whole file may be answered with the whole file (200), as Python's
+    // http.server does from 3.16
+    const wholeFile = start === 0 && end === file.size;
+    if (response.status === 206 || (response.status === 200 && wholeFile))
+        return response.arrayBuffer();
+    response.body?.cancel();
+    throw new Error(`the server did not return bytes ${start}-${end - 1} of ${file.name} (HTTP ${response.status})`);
+}
 // Returns the parsed header if the file starts with the OXD magic, otherwise null.
 async function readOxdHeader(file) {
-    const bytes = new Uint8Array(await file.slice(0, OXD_HEADER_SIZE).arrayBuffer());
+    const bytes = new Uint8Array(await readRange(file, 0, OXD_HEADER_SIZE));
     if (bytes.length < OXD_HEADER_SIZE ||
         bytes[0] !== 0x4f || // 'O'
         bytes[1] !== 0x58 || // 'X'
@@ -57,7 +75,7 @@ class FileChunker {
         return false;
     }
     getChunkAtPos(start, size) {
-        return this.file.slice(start, start + size);
+        return readRange(this.file, start, start + size);
     }
     getEstimatedState(position_lookup) {
         // reads the current position lookup array to 
@@ -68,43 +86,26 @@ class FileChunker {
         return [confs_in_file, l];
     }
     getChunk() {
-        return this.file.slice(this.current_chunk * this.chunk_size, this.current_chunk * this.chunk_size + this.chunk_size);
+        return this.getChunkAtPos(this.current_chunk * this.chunk_size, this.chunk_size);
     }
 }
-class LookupReader extends FileReader {
+// Reads one configuration at a time from a trajectory, at the offsets found by the indexing worker
+class LookupReader {
     chunker;
     position_lookup = []; // store offset and size
     idx = -1;
     callback;
     size;
-    promise;
+    promise; // settles once the first configuration has been read
     compressed; // index entries point at OXD zstd frames rather than plaintext
+    loading = false;
+    pendingIdx = null; // configuration requested while loading
+    firstRead;
     constructor(chunker, callback, compressed) {
-        super();
         this.chunker = chunker;
         this.callback = callback;
         this.compressed = compressed;
-        this.promise = new Promise(function (resolve, reject) {
-            this.onload = () => {
-                let file;
-                try {
-                    file = this.result instanceof ArrayBuffer ? decompressOxdFrame(this.result) : this.result;
-                }
-                catch (e) {
-                    notify(`Failed to decompress configuration ${this.idx}: ${e.message}`, "alert");
-                    reject(e);
-                    return;
-                }
-                let lines = file.split(/[\n]+/g);
-                // we need to pass down idx to sync with the DatReader
-                this.callback(this.idx, lines, this.size);
-                resolve("success");
-            };
-            this.onerror = () => {
-                console.log("oh no!");
-                reject("rejected");
-            };
-        }.bind(this));
+        this.promise = new Promise((resolve, reject) => { this.firstRead = { resolve, reject }; });
     }
     addIndex(offset, size, time) {
         this.position_lookup.push([offset, size, time]);
@@ -113,19 +114,47 @@ class LookupReader extends FileReader {
         let l = this.position_lookup.length;
         return l == 0 || idx >= l;
     }
+    // True while a configuration is being read, from disk or from a server
+    busy() {
+        return this.loading;
+    }
     async getConf(idx) {
-        if (idx < this.position_lookup.length) {
-            let offset = this.position_lookup[idx][0];
-            this.size = this.position_lookup[idx][1];
-            this.idx = idx; // as we are successful in retrieving
-            // we can update 
-            const chunk = this.chunker.getChunkAtPos(offset, this.size);
-            if (this.compressed)
-                this.readAsArrayBuffer(chunk);
-            else
-                this.readAsText(chunk);
-            await this.promise;
+        if (idx >= this.position_lookup.length)
+            return;
+        // One read at a time; a request made meanwhile (say, from dragging the slider) is
+        // loaded next, replacing any earlier one that is still waiting
+        if (this.loading) {
+            this.pendingIdx = idx;
+            return;
         }
+        const [offset, size] = this.position_lookup[idx];
+        let text;
+        this.loading = true;
+        try {
+            const bytes = await this.chunker.getChunkAtPos(offset, size);
+            text = this.compressed ? decompressOxdFrame(bytes) : new TextDecoder().decode(bytes);
+        }
+        catch (e) {
+            notify(`Failed to read configuration ${idx}: ${e.message}`, "alert");
+            this.firstRead.reject(e);
+            return;
+        }
+        finally {
+            this.loading = false;
+        }
+        this.size = size;
+        this.idx = idx;
+        // we need to pass down idx to sync with the DatReader
+        this.callback(idx, text.split(/[\n]+/g), size);
+        this.firstRead.resolve("success");
+        this.loadPending();
+    }
+    loadPending() {
+        if (this.pendingIdx === null)
+            return;
+        const idx = this.pendingIdx;
+        this.pendingIdx = null;
+        this.getConf(idx);
     }
 }
 class TrajectoryReader {
@@ -250,16 +279,14 @@ class TrajectoryReader {
         makeTextFile("trajectory.idx", JSON.stringify(this.lookupReader.position_lookup));
     }
     retrieveByIdx(idx) {
-        //used by the slider to set the conf
-        if (this.lookupReader.readyState != 1) {
-            this.idx = idx;
-            this.lookupReader.getConf(idx);
-            this.trajectorySlider.setAttribute("value", this.idx.toString());
-            if (myChart) {
-                // hacky way to propagate the line annotation
-                myChart["annotation"].elements['hline'].options.value = this.lookupReader.position_lookup[idx][2];
-                myChart.update();
-            }
+        //used by the slider to set the conf; if a conf is still loading, this one is loaded next
+        this.idx = idx;
+        this.lookupReader.getConf(idx);
+        this.trajectorySlider.setAttribute("value", this.idx.toString());
+        if (myChart) {
+            // hacky way to propagate the line annotation
+            myChart["annotation"].elements['hline'].options.value = this.lookupReader.position_lookup[idx][2];
+            myChart.update();
         }
     }
     previousConfig() {

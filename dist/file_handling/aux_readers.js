@@ -52,15 +52,10 @@ function readStressBinary(binFile, system) {
 //   float32 data[nFrames * nParticles]  (frame-major)
 function initStressBinary(binFile, system) {
     const KEY = "overlay"; // generic key (do not depend on file naming)
-    const label = (binFile && binFile.name) ? binFile.name.replace(/\.[^/.]+$/, "") : "Overlay";
+    const label = binFile.name ? binFile.name.replace(/\.[^/.]+$/, "") : "Overlay";
     const headerBytes = 16;
     function readSlice(start, end) {
-        return new Promise((resolve, reject) => {
-            const r = new FileReader();
-            r.onerror = () => reject(r.error);
-            r.onload = () => resolve(r.result);
-            r.readAsArrayBuffer(binFile.slice(start, end));
-        });
+        return readRange(binFile, start, end);
     }
     return readSlice(0, headerBytes).then((buf) => {
         const dv = new DataView(buf);

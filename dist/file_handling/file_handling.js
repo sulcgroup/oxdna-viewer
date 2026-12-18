@@ -37,7 +37,7 @@ function parseFileWith(file, parser, args = []) {
     return result;
 }
 async function isVTJEncoded(file) {
-    const buf = await file.slice(0, 4).arrayBuffer();
+    const buf = await readRange(file, 0, 4);
     if (buf.byteLength < 4)
         return false;
     const bytes = new Uint8Array(buf);
@@ -63,8 +63,10 @@ async function handleFiles(files) {
         const fileName = files[i].name.toLowerCase();
         const ext = fileName.split(".").pop();
         // These file types lead to creation of a new system(s)
-        if (ext === "top") {
-            const topologyParser = await identifyTopologyParser(files[i]);
+        // Only trajectories are left on a server (see fetchFile), so a topology is always a File
+        const file = files[i];
+        if (ext === "top" && file instanceof File) {
+            const topologyParser = await identifyTopologyParser(file);
             // An unreadable topology was already reported to the user; the other files depend on it, so stop here
             if (topologyParser === undefined) {
                 renderer.domElement.style.cursor = "auto";
@@ -188,7 +190,8 @@ async function handleFiles(files) {
     }
     function executeScript() {
         let readList = scriptFiles.map((scriptFile) => new Promise(function (resolve, reject) {
-            readScriptFile(scriptFile.file);
+            if (scriptFile.file instanceof File)
+                readScriptFile(scriptFile.file);
         }));
         return Promise.all(readList);
     }
